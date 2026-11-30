@@ -3611,7 +3611,55 @@ const eLista = () => Object.values(E.docs).filter(r => !r.eliminado);
 const eAbonado = r => (r.abonos || []).reduce((s, a) => s + (+a.valor || 0), 0);
 const eRecuperar = r => Math.max(0, (+r.mora || 0) + (+r.interes || 0) + (+r.gastos || 0) - eAbonado(r));
 // deuda total para la retoma: capital pendiente + intereses + gastos − abonos
-const eDeudaTotal = r => Math.max(0, +r.capital || 0);   // saldo total del crédito al retomarlo, tomado del sistema de cobro
+// si se llenó el crédito (cuota y número de cuotas), la deuda sale del avalúo como en motos; si no, del saldo del sistema de cobro
+const ePlan = r => +r.ecValorCuota > 0 && +r.ecNumCuotas > 0;
+const eDeudaTotal = r => { if (ePlan(r)) { const a = eAval(r); return Math.max(0, a.deudaCuotas + a.otros); } return Math.max(0, +r.capital || 0); };
+function eAval(r){
+  const n = k => +r[k] || 0;
+  const pagado = n('ecPagado') || n('ecCuotasPagadas') * n('ecValorCuota');
+  const totalCancelado = n('ecCI') + n('ecExt') + pagado;
+  const cuotasCanc = r.ecCuotasPagadas != null && r.ecCuotasPagadas !== '' ? n('ecCuotasPagadas') : n('ecValorCuota') ? Math.floor(pagado / n('ecValorCuota')) : null;
+  const cuotasPend = n('ecNumCuotas') && cuotasCanc != null ? Math.max(0, n('ecNumCuotas') - cuotasCanc) : null;
+  const mesesAuto = mesesEntre(r.ecFechaVenta, r.fechaRecibo), meses = n('ecMesesUso') || mesesAuto;
+  const refi = n('ecCuotaNueva') && meses ? {meses, cuota: n('ecCuotaNueva'), total: meses * n('ecCuotaNueva')} : null;
+  const deudaCuotas = refi ? refi.total - pagado : n('ecValorCuota') * n('ecNumCuotas') - pagado;
+  const deudaCapital = n('ecValorContado') - totalCancelado;
+  const otrosAuto = Math.max(0, n('interes') + n('gastos')), otros = r.ecOtros == null || r.ecOtros === '' ? otrosAuto : n('ecOtros');
+  const retoma = +r.retAprobado || +r.retValor || 0;
+  return {pagado, totalCancelado, cuotasCanc, cuotasPend, meses, mesesAuto, refi, deudaCuotas, deudaCapital, otros, otrosAuto, retoma, arr: eArreglos(r),
+    saldoCliente: deudaCuotas - retoma + otros, uso: duracion(r.ecFechaVenta, r.fechaRecibo)};
+}
+function eHoja(r){
+  if (!ePlan(r) && !+r.ecValorContado) return '<p class="small muted" style="margin:0">Llene el crédito del cliente (valor de contado, cuota, número de cuotas y lo pagado) para ver la hoja de avalúo.</p>';
+  const a = eAval(r), m = v => money(v) || '$0', sg = v => (v < 0 ? '− ' : '') + m(Math.abs(v));
+  const row = (l, v, cls = '') => `<tr class="${cls}"><td>${l}</td><td class="num">${v}</td></tr>`;
+  const ap = r.retEstado === 'Aprobado';
+  const resto = a.cuotasCanc != null && +r.ecValorCuota ? a.pagado - a.cuotasCanc * r.ecValorCuota : 0;
+  return `<div class="tbl-wrap hoja"><table><tbody>
+    <tr class="grp"><td colspan="2">Crédito del cliente</td></tr>
+    ${row('Valor del artículo de contado', m(r.ecValorContado))}
+    ${row('Fecha en que se le vendió', fd(r.ecFechaVenta) || '—')}
+    ${row('Cuota inicial + pago extra', `${m(r.ecCI)} + ${m(r.ecExt)}`)}
+    ${row('Cuotas del crédito', `${+r.ecNumCuotas || 0} de ${m(r.ecValorCuota)}`)}
+    ${row('Cuotas pagadas', `${a.cuotasCanc ?? '—'}${resto > 0 && resto < +r.ecValorCuota ? ` + abono de ${m(resto)} a la cuota ${a.cuotasCanc + 1}` : ''}${a.cuotasPend != null ? ` · le faltan ${a.cuotasPend}` : ''} · abonado a cuotas ${m(a.pagado)}`)}
+    ${row('Total cancelado (incluida la inicial)', m(a.totalCancelado), 'sub')}
+    ${row('Último pago', fd(r.ecUltimoPago) || '—')}
+    ${row('Tiempo de uso', esc(a.uso) || '—')}
+    ${row('Deuda en capital', sg(a.deudaCapital), 'sub')}
+    <tr class="grp"><td colspan="2">El artículo</td></tr>
+    ${row('Condiciones', esc(r.ecCondicion || '—'))}
+    ${row('Arreglos y repuestos (revisión técnica)', m(a.arr) + ((r.arreglos || []).length ? ` <span class="small muted">· ${(r.arreglos || []).map(x => esc(x.desc)).join(', ')}</span>` : ''))}
+    ${ap && r.retVentaAprob ? row('Valor de venta aprobado por el jefe', m(r.retVentaAprob) + (+r.retVentaAprob !== +r.retVenta ? ` <span class="small muted">(propuesto ${m(r.retVenta)})</span>` : '')) : row('Valor de venta propuesto', m(r.retVenta))}
+    ${row(ap ? 'Valor de retoma aprobado' + (+r.retAprobado !== +r.retValor ? ` <span class="small muted">(propuesto ${m(r.retValor)})</span>` : '') : 'Valor de retoma propuesto', m(a.retoma), 'grand')}
+    <tr class="grp"><td colspan="2">Saldo del cliente · ${a.refi ? 'con nueva financiación por el tiempo de uso' : 'con el crédito original'}</td></tr>
+    ${a.refi ? row(`Nueva financiación: lo usó ${a.refi.meses} meses, ${a.refi.meses} cuotas de ${m(a.refi.cuota)}`, m(a.refi.total)) : row(`Crédito original: ${+r.ecNumCuotas || 0} cuotas de ${m(r.ecValorCuota)}`, m((+r.ecValorCuota || 0) * (+r.ecNumCuotas || 0)))}
+    ${row(a.refi ? 'Menos lo que alcanzó a pagar en cuotas del crédito original' : 'Menos lo que pagó en cuotas', '− ' + m(a.pagado))}
+    ${row('Deuda en cuotas', sg(a.deudaCuotas), 'sub')}
+    ${row('Menos retoma', '− ' + m(a.retoma))}
+    ${row(a.otros === a.otrosAuto ? `Más otros gastos (intereses por mora ${m(r.interes)} + gastos ${m(r.gastos)})` : 'Más otros gastos <b>escritos a mano</b>', '+ ' + m(a.otros))}
+    ${row(a.saldoCliente > 0 ? '<span class="rojo">Saldo pendiente del cliente</span>' : a.saldoCliente < 0 ? 'Saldo a favor del cliente' : 'El cliente queda a paz y salvo', a.saldoCliente > 0 ? `<span class="rojo">${m(a.saldoCliente)}</span>` : a.saldoCliente ? m(Math.abs(a.saldoCliente)) : '$0', 'grand' + (a.saldoCliente > 0 ? ' pend' : ''))}
+  </tbody></table></div>`;
+}
 const eRetoma = r => +r.retAprobado || +r.retValor || 0;
 const eSaldo = r => Math.max(0, eDeudaTotal(r) - eRetoma(r));
 const ePideNotSal = r => eSaldo(r) > 0 && r.scEstado !== 'Pagó el saldo: paz y salvo' && r.scEstado !== 'Saldo pequeño: no se cobra';
@@ -3716,7 +3764,7 @@ function eAbrir(id, ir){
   const v = k => esc(cur[k] ?? '');
   const inp = (k, l, o = {}) => `<div class="field ${o.wide ? 'wide' : ''}"><label for="e_${k}">${esc(l)}${o.req ? ' *' : ''}</label>${o.sel ? `<select id="e_${k}" ${ro || o.dis ? 'disabled' : ''}><option value=""></option>${o.sel.map(x => `<option ${String(cur[k] ?? '') === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`
     : o.area ? `<textarea id="e_${k}" rows="3" ${ro ? 'disabled' : ''}>${v(k)}</textarea>`
-    : `<input id="e_${k}" ${o.money ? `class="money-in" inputmode="numeric" placeholder="$" value="${esc(eMil(cur[k]))}"` : `type="${o.date ? 'date' : 'text'}" value="${v(k)}"`} ${ro || o.dis ? 'disabled' : ''} ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}>`}${o.hint ? `<span class="hint">${esc(o.hint)}</span>` : ''}</div>`;
+    : `<input id="e_${k}" ${o.money ? `class="money-in" inputmode="numeric" placeholder="$" value="${esc(eMil(cur[k]))}"` : `type="${o.date ? 'date' : 'text'}" value="${v(k)}"${o.num ? ' inputmode="numeric"' : ''}`} ${ro || o.dis ? 'disabled' : ''} ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}>`}${o.hint ? `<span class="hint">${esc(o.hint)}</span>` : ''}</div>`;
   const hist = (cur.historial || []).slice().reverse();
   names(hist.map(h => h.by)).then(() => document.querySelectorAll('.sheet [data-name]').forEach(el => el.textContent = who(el.dataset.name).name));
   const jefeAprueba = isJefe() && E_ANTES_VENTA.has(cur.estado) && cur.retEstado === 'Pendiente' && !S.readOnly && !S.dbDown;
@@ -3765,15 +3813,24 @@ function eAbrir(id, ir){
         <div class="fotos" id="eNotRet" style="margin-top:8px"></div></fieldset>
       <fieldset><legend>2. Avalúo: valor de retoma y valor de venta</legend>
         <div class="nov-head" style="margin-bottom:8px">${cur.retEstado === 'Aprobado' ? `<span class="chip pill-ok">Aprobada ${cur.retAprobadoEn ? 'el ' + esc(fdt(cur.retAprobadoEn)) : ''}</span> <span class="small">Retoma: <b>${money(cur.retAprobado)}</b>${cur.vtAutorizado ? ` · Venta: <b>${money(cur.vtAutorizado)}</b>` : ''}</span>` : cur.retEstado === 'Pendiente' ? '<span class="chip pill-warn">Esperando aprobación del jefe</span>' : cur.retEstado === 'Devuelto' ? '<span class="chip pill-red">Devuelta para corregir</span>' : ''}${cur.retNota ? ` <span class="small">Comentario del jefe: ${esc(cur.retNota)}</span>` : ''}</div>
-        <div class="fgrid">${inp('capital', 'Lo que debe el cliente en total al retomarlo', {money: 1, dis: !enc || cur.retEstado === 'Aprobado', hint: 'El saldo total del crédito según el sistema de cobro (lo que pagaría para cancelarlo).'})}${inp('retValor', 'Valor de retoma propuesto', {money: 1, dis: !enc || cur.retEstado === 'Aprobado'})}${inp('retVenta', 'Valor de venta propuesto', {money: 1, dis: !enc || cur.retEstado === 'Aprobado'})}</div>
+        ${(() => { const D = !enc || cur.retEstado === 'Aprobado'; return `
+        <h3 style="margin:4px 0 8px">Crédito del cliente</h3><div class="fgrid">${inp('ecValorContado', 'Valor del artículo de contado', {money: 1, dis: D, hint: 'Precio del artículo en el crédito.'})}${inp('ecFechaVenta', 'Fecha en que se le vendió', {date: 1, dis: D})}${inp('ecCI', 'Cuota inicial', {money: 1, dis: D})}${inp('ecExt', 'Pago extra a la inicial', {money: 1, dis: D})}${inp('ecValorCuota', 'Valor de la cuota', {money: 1, dis: D})}${inp('ecNumCuotas', 'Número de cuotas del crédito', {num: 1, dis: D})}${inp('ecCuotasPagadas', 'Número de cuotas pagadas', {num: 1, dis: D, hint: 'Cuántas cuotas completas ha pagado el cliente.'})}${inp('ecPagado', 'Total abonado a las cuotas', {money: 1, dis: D, hint: 'Sin la inicial, sin el pago extra, sin intereses de mora ni otros pagos.'})}${inp('ecUltimoPago', 'Fecha del último pago', {date: 1, dis: D})}${inp('capital', 'Saldo según el sistema de cobro (referencia)', {money: 1, dis: D, hint: 'Opcional. Solo se usa para la deuda si no se llena el crédito.'})}</div>
+        <h3 style="margin:14px 0 8px">Nueva financiación por el tiempo de uso (opcional)</h3><p class="small muted" style="margin:0 0 8px">Cuando no se le cobra el crédito completo sino solo los meses que usó el artículo.</p>
+        <div class="fgrid">${inp('ecMesesUso', 'Meses que lo usó', {num: 1, dis: D, hint: 'Se calcula solo, de la fecha de venta a la fecha de retención. Puede cambiarlo.'})}${inp('ecCuotaNueva', 'Valor de la cuota con la nueva financiación', {money: 1, dis: D, hint: 'Escríbala solo si hay nueva financiación. Si la deja vacía, se cobra lo que quedó debiendo del crédito original.'})}</div>
+        <h3 style="margin:14px 0 8px">El artículo</h3><div class="fgrid">${inp('ecCondicion', 'Condiciones del artículo', {sel: ['Buena', 'Regular', 'Mala'], dis: D})}${inp('retVenta', 'Valor de venta propuesto', {money: 1, dis: D})}${inp('retValor', 'Valor de retoma propuesto', {money: 1, dis: D})}</div>
+        <h3 style="margin:14px 0 8px">Gastos que se le suman al cliente</h3><div class="fgrid">${inp('ecOtros', 'Otros gastos', {money: 1, dis: D, hint: 'Si lo deja vacío, se suman los intereses por mora y los gastos de la ficha. Puede cambiarlo.'})}</div>
+        <h3 style="margin:14px 0 8px">Hoja de avalúo</h3><div id="eHoja"></div>`; })()}
         <div id="eRetCalc" class="small" style="margin-top:8px"></div>
         ${enc && !ro && E_ANTES_VENTA.has(cur.estado) && cur.retEstado !== 'Pendiente' && cur.retEstado !== 'Aprobado' ? '<div class="nov-actions" style="margin-top:10px"><button type="button" class="btn primary" id="eEnviarRet">Enviar avalúo al jefe</button><span class="small muted">Pasa a la etapa Avalúo y le llega al jefe para aprobar.</span></div>' : ''}
         ${jefeAprueba ? `<div class="aprob" id="eAprob"><h3 style="margin:0 0 8px">Aprobación del jefe</h3>
           <div class="tbl-wrap" style="margin:0 0 10px"><table><tbody>
-            <tr><td>Lo que debe el cliente en total</td><td class="num"><b>${money(cur.capital) || '—'}</b></td></tr>
+            <tr><td>Tiempo de uso</td><td class="num"><b>${esc(eAval(cur).uso) || '—'}</b>${eAval(cur).refi ? ` <span class="small muted">· nueva financiación: ${eAval(cur).refi.meses} cuotas de ${money(eAval(cur).refi.cuota)}</span>` : ''}</td></tr>
+            <tr><td>Lo que debe el cliente${ePlan(cur) ? ' (deuda en cuotas + otros gastos)' : ''}</td><td class="num"><b>${money(eDeudaTotal(cur)) || '—'}</b></td></tr>
             <tr><td>Arreglos y repuestos (revisión técnica)</td><td class="num"><b>${money(eArreglos(cur)) || '$0'}</b>${(cur.arreglos || []).length ? ` <span class="small muted">· ${(cur.arreglos || []).map(a => esc(a.desc)).join(', ')}</span>` : cur.rvNecesita ? ' <span class="small muted">· no necesita</span>' : ''}</td></tr>
             <tr><td>Valor de retoma propuesto</td><td class="num"><b>${money(cur.retValor) || '—'}</b></td></tr>
-            <tr><td>Valor de venta propuesto</td><td class="num"><b>${money(cur.retVenta) || '—'}</b></td></tr></tbody></table></div>
+            <tr><td>Valor de venta propuesto</td><td class="num"><b>${money(cur.retVenta) || '—'}</b></td></tr>
+            <tr><td>${eDeudaTotal(cur) - eRetoma(cur) > 0 ? '<span class="rojo">Queda debiendo el cliente</span>' : 'Saldo del cliente'}</td><td class="num"><b class="${eDeudaTotal(cur) - eRetoma(cur) > 0 ? 'rojo' : ''}">${money(Math.max(0, eDeudaTotal(cur) - eRetoma(cur))) || '$0'}</b></td></tr></tbody></table></div>
+          <details class="hist-box" style="margin:0 0 10px"><summary class="btn small">Ver la hoja de avalúo completa</summary><div style="margin-top:8px">${eHoja(cur)}</div></details>
           <p style="margin:0 0 6px">Si algún valor debe ser otro, escríbalo:</p>
           <div class="fgrid"><div class="field"><label for="eApValor">Valor de retoma aprobado</label><input id="eApValor" class="money-in" inputmode="numeric" value="${esc(eMil(cur.retValor))}"></div><div class="field"><label for="eApVenta">Valor de venta aprobado</label><input id="eApVenta" class="money-in" inputmode="numeric" value="${esc(eMil(cur.retVenta))}"></div><div class="field wide"><label for="eApNota">Comentario (opcional)</label><input id="eApNota"></div></div>
           <div class="nov-actions" style="margin-top:10px"><button type="button" class="btn ok" id="eApOk">Aprobar avalúo</button><button type="button" class="btn danger" id="eApNo">Devolver para corregir</button></div></div>` : ''}
@@ -3820,9 +3877,9 @@ function eAbrir(id, ir){
 }
 // confirmación sin ventanas del navegador: segundo clic confirma
 function confirmarE(msg){ const e = $('#eErr'); if (E._conf === msg) { E._conf = null; return true; } E._conf = msg; e.textContent = msg + ' Toca otra vez para confirmar.'; return false; }
-const E_LABEL = {faltan:'Datos pendientes', arreglos:'Arreglos (total)', estado:'Estado', fechaRecibo:'Fecha de retención', pdv:'Punto de venta', deudor:'Cliente', cedula:'Cédula', forma:'Forma', retenidaPor:'Quién lo retuvo', recibidaPor:'Quién lo recibió', tipo:'Tipo', marca:'Marca', referencia:'Referencia', serial:'Serial', estadoFisico:'Cómo se recibió', accesorios:'Accesorios', capital:'Lo que debía al retomarlo', mora:'Valor vencido', interes:'Intereses por mora', gastos:'Gastos', observaciones:'Observaciones', tieneDS:'Deudores solidarios', waTit:'WhatsApp del deudor', waDS:'WhatsApp del deudor solidario', retValor:'Retoma propuesta', retVenta:'Venta propuesta', rvFecha:'Fecha de la revisión', rvPor:'Quién lo revisó', rvNecesita:'Necesita arreglos', rvDiag:'Qué se encontró en la revisión', retEstado:'Aprobación del avalúo', retAprobado:'Retoma aprobada', retVentaAprob:'Venta aprobada', fechaRetoma:'Fecha de retoma', scEstado:'Saldo del cliente', scFechaPago:'Fecha de pago del saldo', scRC:'Recibo del saldo', vtAutorizado:'Venta autorizada', comprador:'Comprador', vtPdv:'Punto donde se vendió', vtValorFinal:'Valor de venta', modalidad:'Modalidad', vtRC:'Recibo de la venta', rc:'Recibo de caja', fechaSalida:'Fecha de salida', fotos:'Fotos', abonos:'Abonos'};
+const E_LABEL = {faltan:'Datos pendientes', arreglos:'Arreglos (total)', estado:'Estado', fechaRecibo:'Fecha de retención', pdv:'Punto de venta', deudor:'Cliente', cedula:'Cédula', forma:'Forma', retenidaPor:'Quién lo retuvo', recibidaPor:'Quién lo recibió', tipo:'Tipo', marca:'Marca', referencia:'Referencia', serial:'Serial', estadoFisico:'Cómo se recibió', accesorios:'Accesorios', capital:'Saldo según el sistema de cobro', ecValorContado:'Valor de contado', ecFechaVenta:'Fecha en que se le vendió', ecCI:'Cuota inicial', ecExt:'Pago extra a la inicial', ecValorCuota:'Valor de la cuota', ecNumCuotas:'Número de cuotas', ecCuotasPagadas:'Cuotas pagadas', ecPagado:'Total abonado a las cuotas', ecUltimoPago:'Fecha del último pago', ecMesesUso:'Meses que lo usó', ecCuotaNueva:'Cuota con la nueva financiación', ecCondicion:'Condiciones del artículo', ecOtros:'Otros gastos que se le suman', mora:'Valor vencido', interes:'Intereses por mora', gastos:'Gastos', observaciones:'Observaciones', tieneDS:'Deudores solidarios', waTit:'WhatsApp del deudor', waDS:'WhatsApp del deudor solidario', retValor:'Retoma propuesta', retVenta:'Venta propuesta', rvFecha:'Fecha de la revisión', rvPor:'Quién lo revisó', rvNecesita:'Necesita arreglos', rvDiag:'Qué se encontró en la revisión', retEstado:'Aprobación del avalúo', retAprobado:'Retoma aprobada', retVentaAprob:'Venta aprobada', fechaRetoma:'Fecha de retoma', scEstado:'Saldo del cliente', scFechaPago:'Fecha de pago del saldo', scRC:'Recibo del saldo', vtAutorizado:'Venta autorizada', comprador:'Comprador', vtPdv:'Punto donde se vendió', vtValorFinal:'Valor de venta', modalidad:'Modalidad', vtRC:'Recibo de la venta', rc:'Recibo de caja', fechaSalida:'Fecha de salida', fotos:'Fotos', abonos:'Abonos'};
 const E_CAMPOS = Object.keys(E_LABEL).filter(k => !['fotos','abonos','retEstado','retAprobado','faltan','arreglos'].includes(k));
-const E_MONEY = new Set(['capital','mora','interes','gastos','retValor','retVenta','vtAutorizado','vtValorFinal']);
+const E_MONEY = new Set(['capital','mora','interes','gastos','retValor','retVenta','vtAutorizado','vtValorFinal','ecValorContado','ecCI','ecExt','ecValorCuota','ecPagado','ecCuotaNueva','ecOtros']);
 function eLeer(){
   const o = {...E.edit.cur};
   for (const k of E_CAMPOS) { const el = $('#e_' + k); if (!el) continue; let x = el.value.trim(); if (E_MONEY.has(k)) x = x ? eNum(x) : null; else if (el.tagName !== 'SELECT' && el.type !== 'date' && k !== 'observaciones' && k !== 'accesorios' && k !== 'rvDiag') x = x.toUpperCase(); o[k] = x === '' ? null : x; }
@@ -3834,6 +3891,8 @@ function eSync(){
   const rp = $('#e_retenidaPor'); if (rp) rp.closest('.field').hidden = r.forma !== 'Retenida';
   const ds = nDS(r.tieneDS), w = $('#e_waDS'); if (w) w.closest('.field').hidden = !ds;
   const cu = $('#eCuenta'); if (cu) cu.innerHTML = `Para recuperarlo debe pagar <b>${money(eRecuperar(r)) || '$0'}</b> (vencido + intereses + gastos${eAbonado(r) ? ' − abonos' : ''}). `;
+  const hj = $('#eHoja'); if (hj) hj.innerHTML = eHoja(r);
+  const mu = $('#e_ecMesesUso'); if (mu) mu.placeholder = eAval(r).mesesAuto ? String(eAval(r).mesesAuto) : '';
   const rc = $('#eRetCalc'); if (rc) rc.innerHTML = eRetoma(r) ? `Debe en total ${money(eDeudaTotal(r))} − retoma ${money(eRetoma(r))} = ${eSaldo(r) > 0 ? `<b class="rojo">el cliente queda debiendo ${money(eSaldo(r))}</b>` : '<b>el cliente queda a paz y salvo</b>'}.` : '';
   const sf = $('#eSaldoFs'); if (sf) sf.hidden = !(r.retEstado === 'Aprobado' || !E_ANTES_VENTA.has(st) || isJefe());
   const rv = $('#eRevBox'); if (rv) rv.hidden = !(st === 'Revisión técnica' || (r.arreglos || []).length || r.rvNecesita || E.arreglos && E.arreglos.length); const rh = $('#eRevHint'); if (rh) rh.hidden = st !== 'En sala';
@@ -3930,7 +3989,7 @@ async function eGuardar(salir, accion){
   // retoma: enviar al jefe
   if (accion === 'enviarRet') {
     const fn = notifFaltan(E.fotos, NOTIF_RET, v);
-    const f2 = [v.rvNecesita === 'Sí' && !(v.arreglos || []).length && 'los arreglos de la revisión técnica (o cambie "¿Necesita arreglos?" a No)', !v.retVenta && 'el valor de venta propuesto', !v.tieneDS && 'indicar cuántos deudores solidarios tiene', !v.waTit && 'indicar si el deudor tiene WhatsApp', nDS(v.tieneDS) && !v.waDS && 'indicar si el deudor solidario tiene WhatsApp', fn.length && 'notificación de retoma: ' + fn.join(', '), !v.capital && 'lo que debe el cliente en total al retomarlo', !v.retValor && 'el valor de retoma propuesto'].filter(Boolean);
+    const f2 = [v.rvNecesita === 'Sí' && !(v.arreglos || []).length && 'los arreglos de la revisión técnica (o cambie "¿Necesita arreglos?" a No)', !v.retVenta && 'el valor de venta propuesto', !v.tieneDS && 'indicar cuántos deudores solidarios tiene', !v.waTit && 'indicar si el deudor tiene WhatsApp', nDS(v.tieneDS) && !v.waDS && 'indicar si el deudor solidario tiene WhatsApp', fn.length && 'notificación de retoma: ' + fn.join(', '), !v.ecValorContado && 'el valor del artículo de contado', !v.ecFechaVenta && 'la fecha en que se le vendió', !v.ecValorCuota && 'el valor de la cuota', !v.ecNumCuotas && 'el número de cuotas', (v.ecCuotasPagadas == null || v.ecCuotasPagadas === '') && !v.ecPagado && 'las cuotas pagadas o el total abonado a las cuotas', !v.ecCondicion && 'las condiciones del artículo', !v.retValor && 'el valor de retoma propuesto'].filter(Boolean);
     if (f2.length) { if (falta('Para enviar el avalúo al jefe falta: ' + f2.join('; ') + '.')) return; }
     v.retEstado = 'Pendiente'; v.retAprobado = null; v.retNota = null; v.estado = 'Avalúo';
   }
