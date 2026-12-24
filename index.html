@@ -3347,7 +3347,7 @@ async function saveMoto(prev, isNew, close, draft){
   if (v.estado === 'Chatarrizada' && !v.retoma) { if (stop('Indica si la moto chatarrizada fue retomada (Sí o No).')) return; }
   if (v.estado === 'Para la venta' && !v.retoma) { if (stop('Indica si la moto fue retomada (Sí o No).')) return; }
   if (v.estado === 'Para la venta' && !v.vtAutorizado) { if (stop('Escribe el valor de venta autorizado.')) return; }
-  if (v.retoma !== 'Sí') v.fechaRetoma = null;
+  if ('retoma' in v && v.retoma !== 'Sí') v.fechaRetoma = null;
   if (VENTA_ST.has(v.estado) || v.estado === 'Chatarrizada' || (v.estado === 'En taller' && v.retoma === 'Sí')) {
     const sal = saldoPendCliente({...prev, ...v, abonos: S.editAbonos, descuento: S.editDesc, avRepuestos: S.editRep || prev.avRepuestos});
     if (sal > 0 && v.retoma === 'Sí') {
@@ -3372,8 +3372,12 @@ async function saveMoto(prev, isNew, close, draft){
   const nota = ($('#mNota') && $('#mNota').value.trim()) || notaAuto;
   const quitoAbono = (prev.abonos||[]).some(a => !S.editAbonos.some(b => b.at === a.at && b.rc === a.rc));
   if (!isNew && !nota && (prev.estado !== v.estado || quitoAbono)) { if (stop(prev.estado !== v.estado ? 'Escribe por qué cambias el estado de la moto (en el recuadro de arriba).' : 'Escribe por qué quitas el abono (en el recuadro de arriba).')) { const n = $('#mNota'); if (n) { n.focus(); n.scrollIntoView({block:'center'}); n.style.borderColor = 'var(--red)'; } return; } }
+  // si otra persona guardó esta moto mientras usted la tenía abierta (por ejemplo, le puso la fecha de retoma),
+  // no se le pisa lo que ella hizo: solo lo que usted cambió en este formulario reemplaza lo guardado
+  const fresca = !isNew && S.over[id]; let basePrev = prev;
+  if (fresca && (fresca.updatedAt || '') !== (prev.updatedAt || '')) { basePrev = fresca; const ch = new Set(cambios.map(c => c.campo)); for (const k of Object.keys(v)) if (!ch.has(k)) delete v[k]; }
   const entry = isNew ? {at: now, by: actorId(), nuevo: true, cambios: []} : {at: now, by: actorId(), cambios, ...(nota ? {nota} : {})};
-  const doc = {...(isNew ? {} : prev), ...v, id, numero: prev.numero, historial: [...(prev.historial||[]), entry].slice(-30),
+  const doc = {...(isNew ? {} : basePrev), ...v, id, numero: prev.numero, historial: [...(basePrev.historial||[]), entry].slice(-30),
     updatedAt: now, updatedBy: S.uid, createdAt: prev.createdAt || (isNew ? now : null), createdBy: prev.createdBy || (isNew ? S.uid : null)};
   { const tod = [...new Set([...(draft || antigua ? pend : []), ...vendPend])]; doc.faltan = tod.length ? tod : null; }
   for (const k in doc) if (doc[k] === undefined) delete doc[k];
@@ -4037,9 +4041,12 @@ async function eGuardar(salir, accion){
   if (v._arr) { cambios.push({campo: 'arreglos', antes: money(eArreglos(prev)) || '$0', despues: money(eArreglos(v)) || '$0'}); delete v._arr; }
   if (vieja && JSON.stringify(prev.faltan || null) !== JSON.stringify(v.faltan || null)) cambios.push({campo: 'faltan', antes: String((prev.faltan || []).length), despues: String((v.faltan || []).length)});
   if (!isNew && !cambios.length) { salir(); return; }
-  v.historial = [...(prev.historial || []), isNew ? {at: now, by: actorId(), nuevo: true} : {at: now, by: actorId(), cambios, nota: nota || null}];
+  // si otra persona guardó este artículo mientras usted lo tenía abierto, solo lo que usted cambió reemplaza lo guardado
+  const freshE = !isNew && E.docs[id], ajenoE = freshE && (freshE.updatedAt || '') !== (prev.updatedAt || ''), chE = new Set(cambios.map(c => c.campo));
+  if (ajenoE) { for (const k of Object.keys(v)) if (!chE.has(k)) v[k] = freshE[k]; for (const k of Object.keys(freshE)) if (!(k in v)) v[k] = freshE[k]; }
+  v.historial = [...((ajenoE ? freshE : prev).historial || []), isNew ? {at: now, by: actorId(), nuevo: true} : {at: now, by: actorId(), cambios, nota: nota || null}];
   v.updatedAt = now; v.updatedBy = actorId(); if (isNew) { v.createdAt = now; v.createdBy = actorId(); }
-  v.abonos = E.abonos.map(a => ({...a, saved: true}));
+  v.abonos = ajenoE && !chE.has('abonos') ? (freshE.abonos || []) : E.abonos.map(a => ({...a, saved: true}));
   delete v.id;
   const btn = $('#eSave'); if (btn) btn.disabled = true;
   try { await S.db.doc('electro/' + id).set(v); E.docs[id] = {...v, id}; toast(isNew ? 'Electrodoméstico registrado' : accion === 'enviarRet' ? 'Avalúo enviado al jefe' : 'Cambios guardados'); salir(); }
