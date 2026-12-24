@@ -7638,6 +7638,7 @@ async function descargarComision(){
   try { if (DL) await DL.save({filename: nombre, data: blob}); else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; a.click(); } toast('Excel de comisiones descargado.'); }
   catch (e) { if (e && e.code !== 'declined') toast('No se pudo descargar.'); }
 }
+let HASTA_D = null;   // hasta qué mes se descargan sus Excel de cartera
 function render(){
   const root = q('#edad-main'); if (!root) return;
   if (!listo) { root.innerHTML = '<p class="empty">Cargando cartera…</p>'; return; }
@@ -7647,9 +7648,10 @@ function render(){
       <div class="rec-ctrl"><div class="seg" role="tablist" aria-label="Vista">${[['motos', 'Motos'], ['electro', 'Electro'], ['total', 'Total y diferencia'], ['com', 'Comisiones'], ['metas', 'Metas Electro'], ['graf', 'Gráficas']].map(([k, n]) => `<button role="tab" aria-selected="${k === VISTA}" data-ev="${k}">${n}</button>`).join('')}</div>
       ${ks.length ? `<select id="ed-mes" aria-label="Mes">${ks.slice().reverse().map(k => `<option value="${k}" ${k === SEL ? 'selected' : ''}>${etqMes(k)}</option>`).join('')}</select>` : ''}</div></div>
     ${DB ? `<div class="rec-acc"><label class="btn primary" for="ed-f-sis">Subir informe de edades del sistema</label><input type="file" id="ed-f-sis" accept=".xlsx,.xls,.csv" hidden>
-      ${d && (PLC.motos || PLC.electro) ? '<button class="btn primary" id="ed-mios">Descargar mis Excel</button>' : ''}${d ? `<button class="btn" id="ed-xls">${PLC.motos || PLC.electro ? 'Excel resumen' : 'Descargar Excel'}</button>` : ''}
+      ${d && (PLC.motos || PLC.electro) ? (() => { if (!HASTA_D || !MESD[HASTA_D]) HASTA_D = ks.slice().reverse().find(k => !corteParcial(k)) || ks[ks.length - 1];
+        return `<span style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"><button class="btn primary" id="ed-mios">Descargar mis Excel</button><label for="ed-hasta" class="small">hasta</label><select id="ed-hasta" aria-label="Descargar hasta el mes">${ks.slice().reverse().slice(0, 18).map(k => `<option value="${k}" ${k === HASTA_D ? 'selected' : ''}>${etqMes(k)}${corteParcial(k) ? ' (corte parcial)' : ''}</option>`).join('')}</select></span>`; })() : ''}${d ? `<button class="btn" id="ed-xls">${PLC.motos || PLC.electro ? 'Excel resumen' : 'Descargar Excel'}</button>` : ''}
       <label class="btn" for="ed-f-hist">${ks.length ? 'Importar mis Excel de cartera' : 'Importar mis Excel de cartera (histórico)'}</label><input type="file" id="ed-f-hist" accept=".xlsx" multiple hidden></div>
-      ${ks.length ? (() => { const ult = ks[ks.length - 1], ex = ks.filter(k => MESD[k].fuente === 'excel').pop(); return `<p class="small ${ex && ex >= ult ? 'rojo' : 'muted'}" style="margin:8px 0 0">Último mes guardado: <b>${etqMes(ult)}</b>${ex && ex >= ult ? ` (viene de sus Excel). Para agregar el mes siguiente, suba primero el corte del sistema con "Subir informe de edades del sistema" y toque "Guardar cartera".` : (PLC.motos || PLC.electro ? ` · "Descargar mis Excel" le agrega hasta ${etqMes(ult).toLowerCase()}.` : '')}</p>`; })() : ''}` : '<div class="banner">Abra la aplicación desde el portal para subir y guardar la cartera.</div>'}
+      ${ks.length ? (() => { const ult = ks[ks.length - 1], ex = ks.filter(k => MESD[k].fuente === 'excel').pop(); return `<p class="small ${ex && ex >= ult ? 'rojo' : 'muted'}" style="margin:8px 0 0">Último mes guardado: <b>${etqMes(ult)}</b>${ex && ex >= ult ? ` (viene de sus Excel). Para agregar el mes siguiente, suba primero el corte del sistema con "Subir informe de edades del sistema" y toque "Guardar cartera".` : (PLC.motos || PLC.electro ? ` · "Descargar mis Excel" le agrega hasta <b>${etqMes(HASTA_D || ult).toLowerCase()}</b> (cámbielo en "hasta").` : '')}</p>`; })() : ''}` : '<div class="banner">Abra la aplicación desde el portal para subir y guardar la cartera.</div>'}
     ${DB ? `<details class="hist-box" style="margin-top:10px"><summary class="btn small">Mis plantillas de Excel</summary><div class="panel" style="margin-top:8px;display:grid;gap:8px">
       <p class="small" style="margin:0">Al tocar <b>Descargar mis Excel</b> la aplicación toma sus propios archivos INFORME CARTERA MOTOS y ELECTRO y les agrega los meses nuevos: una fila en la hoja de cada punto y otra en GENERAL, con sus mismos colores, formatos y fórmulas. El total cartera y el cuadro de diferencia se corren solos hacia abajo.</p>
       ${Object.keys(LINEAS).map(k => `<div class="nov-actions" style="align-items:center"><span style="min-width:70px"><b>${LINEAS[k]}</b></span><span class="small ${PLC[k] ? '' : 'rojo'}">${PLC[k] ? esc(PLC[k].nombre) + ' · guardada el ' + esc(String(PLC[k].at).slice(0, 10).split('-').reverse().join('/')) : 'Sin plantilla'}</span><label class="btn small" for="ed-pl-${k}">${PLC[k] ? 'Cambiar' : 'Subir'}</label><input type="file" id="ed-pl-${k}" data-epl="${k}" accept=".xlsx" hidden></div>`).join('')}
@@ -7673,6 +7675,7 @@ function bind(){
   abrir('#ed-f-sis', leerSistema); abrir('#ed-f-hist', fs => fs.length === 1 && /RPT|EDADES[_ ]?CORTE|CORTE/i.test(fs[0].name) ? leerSistema(fs[0]) : leerHistorico(fs), true);
   const xb = q('#ed-xls'); if (xb) xb.onclick = descargar;
   const xm = q('#ed-mios'); if (xm) xm.onclick = descargarMios;
+  const xh = q('#ed-hasta'); if (xh) xh.onchange = () => { HASTA_D = xh.value; render(); };
   root.querySelectorAll('[data-epl]').forEach(inp => inp.onchange = async () => { const f = inp.files[0], l = inp.dataset.epl; inp.value = ''; if (!f) return; toast('Guardando su Excel como plantilla…'); try { await subirPlantillaC(f, l); toast(`Plantilla de ${LINEAS[l]} guardada.`); render(); } catch (e) { toast(e && e.message === 'formato-plantilla' ? 'Ese archivo no es un Excel (.xlsx).' : 'No se pudo guardar la plantilla.'); } });
   // motos retenidas / embargo por punto
   root.querySelectorAll('[data-ep]').forEach(inp => inp.onchange = async () => {
@@ -8007,8 +8010,8 @@ async function llenarPlantillaC(zip, l, hasta){
   return {nuevos, avisos};
 }
 async function descargarMios(){
-  const ks = meses(), hasta = ks[ks.length - 1];
-  if (!hasta || !ks.some(k => MESD[k].fuente === 'sistema' && ks.filter(x => MESD[x].fuente === 'excel').every(x => x < k))) {
+  const ks = meses(), hasta = HASTA_D && MESD[HASTA_D] ? HASTA_D : ks[ks.length - 1];
+  if (!hasta || !ks.some(k => k <= hasta && MESD[k].fuente === 'sistema' && ks.filter(x => MESD[x].fuente === 'excel').every(x => x < k))) {
     const ult = ks.filter(k => MESD[k].fuente === 'excel').pop();
     return toast(`Sus Excel ya llegan hasta ${ult ? etqMes(ult).toLowerCase() : 'el último mes'}. Para agregar el mes nuevo, primero toque "Subir informe de edades del sistema", elija el corte del mes (RPT_CARTERA_EDADES_CORTE…) y toque "Guardar cartera". Después vuelva a "Descargar mis Excel".`);
   }
