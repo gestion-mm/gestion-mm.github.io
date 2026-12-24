@@ -7559,7 +7559,7 @@ function vMetas(){
     return `<p class="empty" style="margin-top:14px">Para las metas se necesita la cartera de Electro al cierre de ${etqMes(base).toLowerCase()}. ${TRAYENDO ? 'Trayéndola de sus Excel…' : PLC.electro || PLC.motos ? '<button class="btn small" id="mt-traer">Traerla de mis Excel</button>' : 'Suba sus Excel en "Mis plantillas de Excel".'}</p>`;
   }
   const hoyK = meses.filter(k => MESD[k] && MESD[k].electro).pop() || null, hoy = hoyK ? MESD[hoyK] : null;
-  const corteHoy = hoy && hoy.corte ? fd(hoy.corte) : hoyK ? etqMes(hoyK) : '';
+  const corteHoy = hoy && hoy.corte ? hoy.corte.split('-').reverse().join('/') : hoyK ? etqMes(hoyK) : '';
   const [yf, mf] = C.fin.split('-').map(Number), finTxt = `${new Date(yf, mf, 0).getDate()} de ${MESES[mf - 1].toLowerCase()}`;
   const filas = puntosDe('electro', mb).map(c => {
     const m = C.puntos[c] || {t: 'no'}, b = mb.electro[c], mora0 = b ? atr(b) : 0;
