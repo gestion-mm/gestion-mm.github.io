@@ -7141,7 +7141,11 @@ function isoCorte(v){
   if (v instanceof Date && !isNaN(v)) return `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`;
   if (typeof v === 'number' && v > 30000 && v < 80000) { const d = new Date(Math.round((v - 25569) * 864e5)); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; }
   const t = String(v ?? '').trim(); let m = t.match(/(\d{4})[-\/_](\d{1,2})[-\/_](\d{1,2})/); if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
-  m = t.match(/(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/); if (m) return `${m[3]}-${pad(m[2])}-${pad(m[1])}`; return null;
+  m = t.match(/(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/); if (m) return `${m[3]}-${pad(m[2])}-${pad(m[1])}`;
+  m = t.match(/^([A-Za-z]{3})[a-z]*[-\/ ](\d{1,2})[-\/ ](\d{2,4})$/);   // como viene en el sistema: Nov-30-26
+  if (m) { const k = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'].indexOf(m[1].toUpperCase()), e = ['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'].indexOf(m[1].toUpperCase()), mi = k >= 0 ? k : e;
+    if (mi >= 0) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${pad(mi + 1)}-${pad(m[2])}`; }
+  return null;
 }
 // día del corte de un mes guardado: el que se guardó, o el que dice el nombre del archivo del sistema
 function corteDe(k){ const d = MESD[k]; if (!d) return null; return d.corte || (d.fuente === 'sistema' ? isoCorte(d.archivo) : null); }
@@ -7685,7 +7689,7 @@ function bind(){
   // otras carteras
   root.querySelectorAll('[data-eo]').forEach(inp => inp.onchange = async () => {
     const c = inp.dataset.eo, f = inp.dataset.ef, v = Math.round(+inp.value.replace(/[^\d-]/g, '')) || 0;
-    const d = JSON.parse(JSON.stringify(MESD[SEL])); d.otras = d.otras || {}; d.otras[c] = d.otras[c] || vacia(); d.otras[c][f] = v; d.otrasV = 1;
+    const d = JSON.parse(JSON.stringify(MESD[SEL])); d.otras = d.otras || {}; d.otras[c] = d.otras[c] || vacia(); d.otras[c][f] = v; d.otrasV = 1; d.otrasMan = {...(d.otrasMan || {}), [c]: 1};   // escrita a mano: se respeta si vuelve a subir un corte de este mes
     try { await guardarMes(SEL, d); render(); } catch (e) { toast('No se pudo guardar.'); } });
   const ct = q('#ed-cont'); if (ct) ct.onchange = async () => { const d = JSON.parse(JSON.stringify(MESD[SEL])); d.contable = Math.round(+ct.value.replace(/\D/g, '')) || 0;
     try { await guardarMes(SEL, d); render(); } catch (e) { toast('No se pudo guardar.'); } };
@@ -7710,9 +7714,10 @@ async function guardar(){
       for (const l of ['motos', 'electro']) for (const [c, r] of Object.entries(P.res[l])) { const o = (viejo[l] || {})[c] || (prev && prev[l] ? prev[l][c] : null); if (o) { if (o.ret != null) r.ret = o.ret; if (l === 'motos' && o.emb != null) r.emb = o.emb; } }
       // otras carteras: lo que no venga en el corte (ni lo haya escrito usted para este mes) queda en cero
       const otras = {}; for (const [c] of OTRAS) otras[c] = vacia();
-      if (viejo.otrasV) Object.assign(otras, viejo.otras || {});
+      // de un corte anterior del mismo mes solo se conserva lo que usted escribió a mano; lo demás lo decide el corte nuevo (si no viene, queda en cero)
+      for (const c of Object.keys(viejo.otrasMan || {})) if (viejo.otras && viejo.otras[c]) otras[c] = viejo.otras[c];
       for (const [c, r] of Object.entries(P.res.otras)) otras[c] = {n: r.n, xv: r.xv, d30: r.d30, d60: r.d60, d90: r.d90, m90: r.m90};
-      await guardarMes(k, {motos: P.res.motos, electro: P.res.electro, otras, otrasV: 1, contable: viejo.contable || null, fuente: 'sistema', archivo: CARGA.nombre, corte: CARGA.corte || null});
+      await guardarMes(k, {motos: P.res.motos, electro: P.res.electro, otras, otrasV: 1, otrasMan: viejo.otrasMan || null, contable: viejo.contable || null, fuente: 'sistema', archivo: CARGA.nombre, corte: CARGA.corte || null});
       SEL = k; toast(`Cartera de ${etqMes(k).toLowerCase()} guardada.`);
     } else {
       const ks = new Set(); for (const L of Object.values(CARGA.lineas)) for (const p of Object.values(L)) Object.keys(p).forEach(k => ks.add(k));
