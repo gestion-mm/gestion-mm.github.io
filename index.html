@@ -1720,9 +1720,10 @@ function hojaAvaluo(r){
       : row(`Crédito original: ${+r.avNumCuotas||0} cuotas de ${m(r.avValorCuota)}`, m((+r.avValorCuota||0) * (+r.avNumCuotas||0)))}
     ${row(a.refi ? 'Menos lo que alcanzó a pagar en cuotas del crédito original' : 'Menos lo que pagó en cuotas', '− ' + m(a.pagado))}
     ${row('Deuda en cuotas', signo(a.deudaCuotas), 'sub')}
-    ${row('Menos retoma', '− ' + m(a.retoma))}
     ${row('Más SOAT, tecno, traspaso y placa', '+ ' + m(a.papeles))}
     ${a.otros === a.otrosAuto ? row(`Más otros gastos (lo que quedó debiendo: IXM ${m(a.ixm)} + gastos varios (retención, acarreo, lavada, visita) ${m(a.gastosRet)})`, '+ ' + m(a.otros)) : row(`Más otros gastos <b>escritos a mano en «Otros gastos»</b><br><span class="rojo small">Ojo: lo que el cliente quedó debiendo es IXM ${m(a.ixm)} + gastos varios ${m(a.gastosRet)} = <b>${m(a.otrosAuto)}</b>. Si debe sumarse todo, borra el valor de «Otros gastos» o escribe ${m(a.otrosAuto)}.</span>`, '+ ' + m(a.otros))}
+    ${row('<b>Total que debe el cliente (deuda vieja)</b>', `<b>${signo(a.deudaTotal + a.sumas)}</b>`, 'sub')}
+    ${row('Menos retoma', '− ' + m(a.retoma))}
     ${row(a.saldoCliente > 0 ? '<span class="rojo">Saldo pendiente del cliente</span>' : a.saldoCliente < 0 ? 'Saldo a favor del cliente' : 'El cliente queda a paz y salvo', a.saldoCliente > 0 ? `<span class="rojo">${m(a.saldoCliente)}</span>` : a.saldoCliente ? m(Math.abs(a.saldoCliente)) : '$0', 'grand' + (a.saldoCliente > 0 ? ' pend' : ''))}
   </tbody></table></div>`;
 }
@@ -2406,10 +2407,14 @@ function openMoto(id){
   if ($('#mFotos')) $('#mFotos').onclick = () => { const f = S.editFotos.findIndex(x => fotoSrc(x)); verFotos(f < 0 ? 0 : f); };
   if ($('#resFotos')) {
     const box = $('#aprobBox'), slot = $('#aprobSlot'); if (box && slot) slot.appendChild(box);
-    const pinta = () => { const fs = S.editFotos.map((f, i) => [f, i]).filter(([f]) => fotoSrc(f));
-      $('#resFotos').innerHTML = fs.length ? fs.map(([f, i]) => `<button type="button" data-rf="${i}" style="border:0;padding:0;background:none;cursor:pointer;flex:0 0 auto"><img src="${esc(fotoSrc(f))}" alt="${esc(f.tag || 'Foto')}" style="height:110px;border-radius:8px;display:block"></button>`).join('') : '<span class="small muted">Sin fotos todavía.</span>';
-      $('#resFotos').querySelectorAll('[data-rf]').forEach(b => b.onclick = () => verFotos(+b.dataset.rf)); };
-    pinta(); setTimeout(pinta, 1500); setTimeout(pinta, 4000);
+    // primero las fotos de la moto (los 5 lados), luego el resto; se repinta mientras terminan de cargar
+    const ordenF = f => { const i = SLOTS_PER.indexOf(f.tag); return i >= 0 ? i : !f.tag || f.tag === 'Detalle' ? 10 : 20; };
+    let nF = -1;
+    const pinta = () => { const el = $('#resFotos'); if (!el) return; const fs = S.editFotos.map((f, i) => [f, i]).filter(([f]) => fotoSrc(f)).sort((a, b) => ordenF(a[0]) - ordenF(b[0]));
+      if (fs.length === nF) return; nF = fs.length;
+      el.innerHTML = fs.length ? fs.map(([f, i]) => `<button type="button" data-rf="${i}" title="Ver en grande" style="border:0;padding:0;background:none;cursor:pointer;flex:0 0 auto;text-align:center"><img src="${esc(fotoSrc(f))}" alt="${esc(f.tag || 'Foto')}" style="height:120px;border-radius:8px;display:block"><span class="small muted">${esc(f.tag || 'Detalle')}</span></button>`).join('') : (S.editFotos.length ? '<span class="small muted">Cargando fotos…</span>' : '<span class="small muted">Sin fotos todavía.</span>');
+      el.querySelectorAll('[data-rf]').forEach(b => b.onclick = () => verFotos(+b.dataset.rf)); };
+    pinta(); { let k = 0; const t = setInterval(() => { pinta(); if (++k > 15 || !$('#resFotos')) clearInterval(t); }, 1000); }
     $('#resVerTodo').onclick = () => { const sb = $('#resFotos').closest('.sheet-body'); sb.classList.remove('solo-resumen'); $('#resVerTodo').remove(); };
   }
   const syncSections = () => {
@@ -2687,6 +2692,16 @@ function resumenJefe(r){
       ${fila('Repuestos que se va a llevar (peritaje)', m(a.rep), (r.avRepuestos || []).length ? `${(r.avRepuestos || []).length} repuesto${(r.avRepuestos || []).length === 1 ? '' : 's'}` : 'Sin cotización de repuestos')}
       <tr style="border-top:2px solid #cfd6e4"><td><b>${a.saldoCliente > 0 ? '<span class="rojo">Lo que queda debiendo el cliente</span>' : a.saldoCliente < 0 ? '<span style="color:#1e40af">Saldo a favor del cliente</span>' : 'El cliente queda a paz y salvo'}</b><div class="small muted">Lo que debe de la financiación + papeles y otros gastos − valor de retoma</div></td><td class="num"><b>${a.saldoCliente > 0 ? `<span class="rojo">${m(a.saldoCliente)}</span>` : a.saldoCliente < 0 ? `<span style="color:#1e40af">(${m(-a.saldoCliente)})</span>` : '$0'}</b></td></tr>
     </tbody></table></div>
+    ${(() => { const fmt = f => f.t === 'money' ? money(r[f.k]) : f.t === 'date' ? fd(r[f.k]) : esc(r[f.k]);
+      const per = FIELDS.filter(f => f.s === 'Peritaje' && r[f.k] != null && r[f.k] !== '' && !(f.t === 'money' && !+r[f.k]));
+      const rp = r.avRepuestos || [];
+      return `<details style="margin-top:12px"><summary style="cursor:pointer"><b>Ver el peritaje y los repuestos</b> <span class="small muted">(${rp.length} repuesto${rp.length === 1 ? '' : 's'} · ${money(repTotal(r)) || '$0'})</span></summary>
+        <div class="tbl-wrap" style="margin-top:8px"><table><tbody>${per.map(f => `<tr><td>${esc(f.l)}</td><td>${fmt(f)}</td></tr>`).join('') || '<tr><td class="muted">Sin datos del peritaje.</td></tr>'}</tbody></table></div>
+        <h4 style="margin:12px 0 6px">Repuestos del peritaje</h4>
+        ${rp.length ? `<div class="tbl-wrap"><table><thead><tr><th>Cant.</th><th>Código</th><th>Repuesto</th><th>Tipo</th><th>Origen</th><th class="num">Precio</th><th class="num">Total</th></tr></thead><tbody>
+          ${rp.map(x => `<tr><td>${esc(x.cant ?? '')}</td><td>${esc(x.codigo || '')}</td><td>${esc(x.ref || '')}</td><td>${esc(x.tipo || '')}</td><td>${esc(x.origen || '')}</td><td class="num">${money(x.precio) || ''}</td><td class="num">${money((+x.cant || 0) * (+x.precio || 0)) || '$0'}</td></tr>`).join('')}
+          <tr><td colspan="6"><b>Total repuestos</b></td><td class="num"><b>${money(repTotal(r)) || '$0'}</b></td></tr></tbody></table></div>` : '<p class="small muted">Sin cotización de repuestos.</p>'}
+      </details>`; })()}
     <div id="aprobSlot" style="margin-top:12px"></div>
     <div class="nov-actions" style="margin-top:10px"><button type="button" class="btn" id="resVerTodo">Ver toda la información de la moto</button></div>
   </section>`;
