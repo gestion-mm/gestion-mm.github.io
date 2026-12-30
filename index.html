@@ -2679,7 +2679,10 @@ function resumenJefe(r){
       ${fila('Precio de la moto de contado', m(r.rtValorContado))}
       ${fila('Lo que quedó debiendo del valor de contado', signo(a.deudaCapital))}
       ${fila('Lo que quedó debiendo de la financiación', signo(a.deudaCuotas), a.refi ? `Con la nueva financiación de ${a.refi.meses} meses` : '')}
-      ${fila('Valor de retoma propuesto', m(r.avValorRetoma))}
+      ${fila('Papeles (SOAT, tecnomecánica, traspaso, placa)', m(a.papeles))}
+      ${fila('Otros gastos', m(a.otros), 'Intereses de mora y gastos de la retención que debía')}
+      <tr style="background:#f3f6fb"><td><b>Total que debe el cliente (deuda vieja)</b><div class="small muted">Financiación + papeles + otros gastos, antes de la retoma</div></td><td class="num"><b>${signo(a.deudaTotal + a.sumas)}</b></td></tr>
+      ${r.avEstado === 'Aprobado' && +r.avValorAprobado ? fila('Valor de retoma aprobado por el jefe', m(r.avValorAprobado), +r.avValorAprobado !== +r.avValorRetoma ? `Propuesto ${m(r.avValorRetoma)}` : '') : fila('Valor de retoma propuesto', m(r.avValorRetoma))}
       ${fila('Valor de venta propuesto (con todo)', m(r.avValorSugerido))}
       ${fila('Repuestos que se va a llevar (peritaje)', m(a.rep), (r.avRepuestos || []).length ? `${(r.avRepuestos || []).length} repuesto${(r.avRepuestos || []).length === 1 ? '' : 's'}` : 'Sin cotización de repuestos')}
       <tr style="border-top:2px solid #cfd6e4"><td><b>${a.saldoCliente > 0 ? '<span class="rojo">Lo que queda debiendo el cliente</span>' : a.saldoCliente < 0 ? '<span style="color:#1e40af">Saldo a favor del cliente</span>' : 'El cliente queda a paz y salvo'}</b><div class="small muted">Lo que debe de la financiación + papeles y otros gastos − valor de retoma</div></td><td class="num"><b>${a.saldoCliente > 0 ? `<span class="rojo">${m(a.saldoCliente)}</span>` : a.saldoCliente < 0 ? `<span style="color:#1e40af">(${m(-a.saldoCliente)})</span>` : '$0'}</b></td></tr>
