@@ -1424,7 +1424,7 @@ const FIELDS = [
   {k:'rtTecnoHasta',l:'Tecnomecánica vigente hasta',t:'date',s:'Peritaje',g:'doc'},
   {k:'rtTarjeta',l:'Entregó la tarjeta de propiedad',t:'select',o:['Sí','No'],s:'Peritaje',g:'doc'},
   {k:'rtPlaca',l:'Tenemos la placa original',t:'select',o:['Sí','No'],s:'Peritaje',g:'doc'},
-  {k:'rtMultas',l:'Tiene multas o comparendos (SIMIT)',t:'select',o:['Sí','No'],s:'Peritaje',g:'doc',hint:'Consulta en SIMIT por cédula y por placa, y sube la captura en Fotos.'},
+  {k:'rtMultas',l:'Tiene multas o comparendos (SIMIT)',t:'select',o:['Sí','No'],s:'Peritaje',g:'doc',hint:'Consulte en el SIMIT por cédula y por placa, y suba los 2 pantallazos aquí abajo (tenga o no tenga multas).'},
   {k:'rtMultasValor',l:'Valor de las multas',t:'money',s:'Peritaje',g:'doc'},
   {k:'rtTransito',l:'Organismo de tránsito',t:'text',s:'Peritaje',g:'doc'},
   {k:'tieneDS',l:'¿Cuántos deudores solidarios tiene el crédito?',t:'select',o:['Ninguno','1','2'],s:'Notif',g:'notif'},
@@ -1597,6 +1597,8 @@ function peritajeFaltan(v, fotos){
   if (!v.waTit) f.push('indicar si el deudor tiene WhatsApp');
   if (nDS(v.tieneDS) && !v.waDS) f.push('indicar si el deudor solidario tiene WhatsApp');
   const fn = notifFaltan(fotos, NOTIF_RET, v); if (fn.length) f.push('notificación al cliente: ' + fn.join(', '));
+  if (!v.rtMultas) f.push('indicar si tiene multas (SIMIT)');
+  { const fs = SLOTS_SIMIT.filter(t => !tags.has(t)); if (fs.length) f.push('pantallazo del ' + fs.join(' y del ')); }
   return f;
 }
 const perEnProceso = r => r.estado === 'Peritaje' && r.perListo === false;
@@ -1658,6 +1660,8 @@ const revVig = r => (r.revisar || []).filter(m => { const t = String(m || ''); c
   if (/motor/i.test(t) && /falta|vac/i.test(t)) return !mo;
   return true; });
 const isJefe = () => S.owner || rolActual() === 'Jefe';
+const soloJefe = () => !S.owner && rolActual() === 'Jefe';          // el jefe solo ve lo que tiene que aprobar
+const esEncargada = () => !S.owner && rolActual() === 'Encargada';  // la encargada solo ve lo del avalúo
 function aplicarRol(){
   const r = miRol();
   S.pendiente = !S.owner && !!S.uid && S.rolesMode && !r;
@@ -1665,6 +1669,8 @@ function aplicarRol(){
   S.sinAcceso = r === 'Sin acceso' || S.needLogin || (!S.owner && (!S.userReady || (!!S.uid && !S.loginsReady))); S.soloLev = r === 'Levantamientos';
   S.readOnly = S.baseRO || S.pendiente || S.sinAcceso || S.soloLev || r === 'Solo consulta';
   const t = $('#tabUsuarios'); if (t) t.hidden = !S.owner;
+  ['alertas', 'novedades'].forEach(k => { const b = document.querySelector(`#tabs [data-tab="${k}"]`); if (b) b.hidden = soloJefe(); });
+  if (soloJefe() && ['alertas', 'novedades'].includes(S.tab)) S.tab = 'motos';
   const w = $('#who span'); if (w && S.meName != null) w.textContent = (S.login ? S.login.nombre : (S.meName || 'Tú')) + ' · ' + (r || 'sin permisos');
   document.dispatchEvent(new CustomEvent('mm:perm'));
 }
@@ -2826,6 +2832,8 @@ const SLOTS_INV = ['Inventario'];
 // desde nov. 2026 las 5 fotos de la moto se toman al registrarla (sirven de prueba de cómo se retuvo y para el peritaje)
 const SLOTS_PER = ['Lado derecho','Lado izquierdo','Frente','Atrás','Kilometraje'];
 const MAX_FOTOS = 16;
+// pantallazos del SIMIT: obligatorios tenga o no tenga multas (uno por la cédula del cliente y otro por la placa)
+const SLOTS_SIMIT = ['SIMIT por cédula', 'SIMIT por placa'];
 // proof that the client was notified (photos or screenshots, compressed like the other photos)
 const NOTIF_RET = ['Notificación de retoma','Retoma: envío por correo','Retoma: WhatsApp al titular','Retoma: WhatsApp al deudor solidario'];
 const NOTIF_SAL = ['Notificación de saldo','Saldo: envío por correo','Saldo: WhatsApp al titular','Saldo: WhatsApp al deudor solidario'];
@@ -2870,6 +2878,9 @@ function drawFotos(){
   const slot = tag => { const hit = idx.filter(([f]) => f.tag === tag); return hit.length ? hit.map(([f,i]) => tile(f,i)).join('') : emptySlot(tag); };
   $('#slotsInv').innerHTML = SLOTS_INV.map(slot).join('') + SLOTS_PER.map(slot).join('') + idx.filter(([f]) => f.tag === 'Recibo').map(([f,i]) => tile(f,i)).join('');
   if ($('#slotsTrasp')) $('#slotsTrasp').innerHTML = slot(TAG_TRASP);
+  { const fm = $('#f_rtMultasValor') || $('#f_rtMultas');
+    if (fm && !$('#slotsSimit')) fm.closest('.field').insertAdjacentHTML('afterend', '<div class="field wide" id="simitBox"><label>Pantallazos del SIMIT *</label><div class="fotos" id="slotsSimit"></div><span class="small muted">Uno de la consulta por la cédula del cliente y otro por la placa de la moto, donde se vea si tiene o no multas.</span></div>');
+    if ($('#slotsSimit')) $('#slotsSimit').innerHTML = SLOTS_SIMIT.map(slot).join(''); }
   drawPerEstado();
   const ds = conDS(), vv = {...(S.editCur || {}), ...readForm()};
   const par = tag => { const hit = idx.filter(([f]) => f.tag === tag);
@@ -2884,7 +2895,7 @@ function drawFotos(){
   const det = idx.filter(([f]) => !f.tag || f.tag === 'Detalle');
   $('#slotsDet').innerHTML = det.map(([f,i]) => tile(f,i)).join('') + (S.fotosRO ? (det.length ? '' : '<p class="small muted" style="margin:0">Sin fotos de detalles.</p>') : emptySlot('Detalle').replace('+ Tomar foto','+ Foto de un detalle'));
   document.querySelectorAll('.sheet .foto[data-tag]').forEach(b => b.onclick = () => {
-    if (S.editFotos.filter(f => f.tag !== TAG_TRASP && !NOTIF_RET.includes(f.tag) && !NOTIF_SAL.includes(f.tag)).length >= MAX_FOTOS && b.dataset.tag !== TAG_TRASP && !NOTIF_RET.includes(b.dataset.tag) && !NOTIF_SAL.includes(b.dataset.tag)) { $('#fotoMsg').textContent = `Ya hay ${MAX_FOTOS} fotos, que es el máximo.`; return; }
+    if (S.editFotos.filter(f => f.tag !== TAG_TRASP && !NOTIF_RET.includes(f.tag) && !NOTIF_SAL.includes(f.tag) && !SLOTS_SIMIT.includes(f.tag)).length >= MAX_FOTOS && b.dataset.tag !== TAG_TRASP && !NOTIF_RET.includes(b.dataset.tag) && !NOTIF_SAL.includes(b.dataset.tag) && !SLOTS_SIMIT.includes(b.dataset.tag)) { $('#fotoMsg').textContent = `Ya hay ${MAX_FOTOS} fotos, que es el máximo.`; return; }
     const inp = $('#fotoIn'); inp.dataset.tag = b.dataset.tag; inp.click(); });
   document.querySelectorAll('.sheet .foto[data-i]').forEach(b => b.onclick = () => verFotos(+b.dataset.i));
 }
@@ -3524,14 +3535,16 @@ function campanaItems(){
     .sort((a, b) => String(b.avAprobadoEn).localeCompare(String(a.avAprobadoEn))) : [];
   let eresp = []; try { eresp = veResp() && window.ELE && ELE.todos ? ELE.todos().filter(r => (r.retEstado === 'Aprobado' || r.retEstado === 'Devuelto') && respNueva(r.retAprobadoEn, 'e:' + r.id))
     .sort((a, b) => String(b.retAprobadoEn).localeCompare(String(a.retAprobadoEn))) : []; } catch (e) {}
-  let erev = []; try { erev = (S.owner || (isEnc() && !S.readOnly)) && window.ELE && ELE.paraRevision ? ELE.paraRevision().sort((a, b) => String(a.fechaRecibo).localeCompare(String(b.fechaRecibo))) : []; } catch (e) {}
-  let elisto = []; try { elisto = (S.owner || (isEnc() && !S.readOnly)) && window.ELE && ELE.paraAvaluo ? ELE.paraAvaluo() : []; } catch (e) {}
-  return {aval, per, eaval, saldo, resp, eresp, erev, elisto};
+  let erev = []; try { erev = (S.owner || (!S.readOnly && !soloJefe() && !esEncargada())) && window.ELE && ELE.paraRevision ? ELE.paraRevision().sort((a, b) => String(a.fechaRecibo).localeCompare(String(b.fechaRecibo))) : []; } catch (e) {}
+  let elisto = []; try { elisto = (S.owner || (esEncargada() && !S.readOnly)) && window.ELE && ELE.paraAvaluo ? ELE.paraAvaluo() : []; } catch (e) {}
+  // motos que ya están en avalúo y le falta a la encargada llenarlo o corregirlo para enviarlo al jefe
+  const mlisto = esEncargada() && !S.readOnly ? all.filter(r => r.estado === 'Avalúo' && !['Pendiente', 'Aprobado'].includes(r.avEstado)).sort((a, b) => String(a.updatedAt || '').localeCompare(String(b.updatedAt || ''))) : [];
+  return {aval, per, eaval, saldo, resp, eresp, erev, elisto, mlisto};
 }
 function updBell(){
   const b = document.getElementById('mmBell'); if (!b) return;
-  const {aval, per, eaval, saldo, resp, eresp, erev, elisto} = campanaItems(), n = aval.length + per.length + eaval.length + saldo.length + resp.length + eresp.length + erev.length + elisto.length;
-  b.hidden = !(isJefe() || S.owner || resp.length || eresp.length || erev.length || elisto.length) || S.needLogin || S.pendiente;
+  const {aval, per, eaval, saldo, resp, eresp, erev, elisto, mlisto} = campanaItems(), n = aval.length + per.length + eaval.length + saldo.length + resp.length + eresp.length + erev.length + elisto.length + mlisto.length;
+  b.hidden = !(isJefe() || S.owner || esEncargada() || resp.length || eresp.length || erev.length || elisto.length) || S.needLogin || S.pendiente;
   const c = document.getElementById('mmBellN'); c.hidden = !n; c.textContent = n > 99 ? '99+' : n;
   b.classList.toggle('on', n > 0);
   b.setAttribute('aria-label', n ? `Avisos: ${n} pendientes` : 'Avisos: nada pendiente');
@@ -3539,7 +3552,7 @@ function updBell(){
 }
 function drawBell(){
   const p = document.getElementById('mmBellPanel'); if (!p) return;
-  const {aval, per, eaval, saldo, resp, eresp, erev, elisto} = campanaItems();
+  const {aval, per, eaval, saldo, resp, eresp, erev, elisto, mlisto} = campanaItems();
   const it = (r, sub, tipo) => `<button type="button" class="bell-it" data-bell="${tipo}" data-id="${esc(r.id)}"><span class="bell-t"><b>${esc(r.deudor || 'Sin nombre')}</b> ${plate(r.placa)}</span><span class="bell-s">N.° ${esc(r.numero)} · ${esc(r.pdv || '')}${sub ? ' · ' + sub : ''}</span></button>`;
   let h = '';
   if (saldo.length) h += `<div class="bell-h">Lector de tarjetas <span class="chip pill-red">sin saldo</span></div><button type="button" class="bell-it" id="bellSaldo"><span class="bell-t"><b>Se acabó el saldo del lector</b></span><span class="bell-s">Recárguelo en console.anthropic.com → Billing · ${esc(fdt(saldo[0].at))}</span></button>`;
@@ -3549,7 +3562,10 @@ function drawBell(){
       resp.map(r => it(r, 'avalúo ' + est(r.avEstado === 'Aprobado', r.avValorAprobado, r.avAprobadoEn), 'resp')).join('') +
       eresp.map(r => `<button type="button" class="bell-it" data-bell="eresp" data-id="${esc(r.id)}"><span class="bell-t"><b>${esc(r.deudor || 'Sin nombre')}</b> · ${esc([r.tipo, r.marca].filter(Boolean).join(' '))}</span><span class="bell-s">N.° ${esc(r.numero)} · ${esc(r.pdv || '')} · electro ${est(r.retEstado === 'Aprobado', r.retAprobado, r.retAprobadoEn, r.retVentaAprob)}</span></button>`).join('');
   }
-  if (isJefe()) h += `<div class="bell-h">Avalúos por aprobar <span class="chip ${aval.length ? 'pill-warn' : ''}">${aval.length}</span></div>` +
+  if (mlisto.length) h += `<div class="bell-h">Motos listas para el avalúo <span class="chip pill-warn">${mlisto.length}</span></div>` +
+    mlisto.map(r => it(r, r.avEstado === 'Devuelto' ? '<span class="rojo">el jefe lo devolvió para corregir</span>' : 'falta el avalúo y enviarlo al jefe', 'resp')).join('');
+  if (esEncargada() && !resp.length && !eresp.length && !mlisto.length && !elisto.length) h += '<p class="bell-v">No tiene avalúos pendientes.</p>';
+  if (isJefe()) h += `<div class="bell-h">${soloJefe() ? 'Avalúos de motos por aprobar' : 'Avalúos por aprobar'} <span class="chip ${aval.length ? 'pill-warn' : ''}">${aval.length}</span></div>` +
     (aval.map(r => it(r, `retoma propuesta ${money(r.avValorRetoma) || '—'}`, 'aval')).join('') || '<p class="bell-v">No hay avalúos esperando su aprobación.</p>');
   if (elisto.length) h += `<div class="bell-h">Electrodomésticos listos para el avalúo <span class="chip pill-warn">${elisto.length}</span></div>` +
     elisto.map(r => `<button type="button" class="bell-it" data-bell="erev" data-id="${esc(r.id)}"><span class="bell-t"><b>${esc(r.deudor || 'Sin nombre')}</b> · ${esc([r.tipo, r.marca].filter(Boolean).join(' '))}</span><span class="bell-s">N.° ${esc(r.numero)} · ${esc(r.pdv || '')} · ${r.retEstado === 'Devuelto' ? 'el jefe lo devolvió para corregir' : 'falta el avalúo y enviarlo al jefe'}</span></button>`).join('');
@@ -5273,6 +5289,8 @@ function refreshBadges(){ const all = records(); { const al = nAlertas(all), ba 
 let _mmT = 0;
 function mmNotify(){ clearTimeout(_mmT); _mmT = setTimeout(() => document.dispatchEvent(new CustomEvent('mm:data')), 60); }
 window.MM = {
+  avalPend(){ return isJefe() ? records().filter(r => r.estado === 'Avalúo' && r.avEstado === 'Pendiente').sort((a, b) => String(a.updatedAt || '').localeCompare(String(b.updatedAt || ''))) : []; },
+  abrirAval(id){ abrirDesdeBell(id, 'aval'); },
   verRetenidas(d, pdv){
     S.f = {...S.f, corte: d, pdv: pdv || '', estado: '', year: '', text: '', revisar: false, repetidas: false, borradas: false, page: 0}; S.tab = 'motos';
     const b = document.querySelector('#mainnav button[data-mod=motos]'); if (b) b.click();
@@ -8118,6 +8136,21 @@ function renderInicio(){
   const d = new Date();
   q('#ini-fecha').textContent = d.toLocaleDateString('es-CO', {weekday:'long', day:'numeric', month:'long', year:'numeric'}).replace(/^./, c => c.toUpperCase()) + ' · lo más importante de cada módulo';
   if (p && p.sinAcceso) { q('#ini-grid').innerHTML = ''; q('#ini-banner').innerHTML = '<div class="banner">No tienes acceso a la información de esta aplicación. Si crees que es un error, habla con Kenny.</div>'; return; }
+  if (p && !p.owner && p.rol === 'Jefe' && window.MM && MM.avalPend) {
+    const mv = MM.avalPend(), ev = window.ELE ? ELE.pend() : [], tot = mv.length + ev.length;
+    const fila = (t, s, at) => `<button type="button" class="bell-it" ${at} style="width:100%;text-align:left"><span class="bell-t">${t}</span><span class="bell-s">${s}</span></button>`;
+    q('#ini-acc').innerHTML = ''; q('#ini-banner').innerHTML = '';
+    q('#ini-grid').innerHTML = `<section class="mod-card motos" style="grid-column:1/-1"><div class="mc-head"><div><h3>Avalúos para aprobar</h3><p>${tot ? `Tiene ${tot} ${tot === 1 ? 'avalúo esperando' : 'avalúos esperando'} su aprobación. Toque uno para abrirlo.` : 'No tiene avalúos esperando su aprobación.'}</p></div></div>
+      <div class="mc-body" style="display:grid;gap:8px">
+        <h4 style="margin:4px 0 0">Motos <span class="chip ${mv.length ? 'pill-warn' : ''}">${mv.length}</span></h4>
+        ${mv.map(r => fila(`<b>${esc(r.deudor || 'Sin nombre')}</b> · ${esc(r.placa || '')}`, `N.° ${esc(r.numero)} · ${esc(r.pdv || '')} · retoma propuesta ${money(r.avValorRetoma) || '—'} · venta propuesta ${money(r.avValorSugerido) || '—'}`, `data-iaval="${esc(r.id)}"`)).join('') || '<p class="mc-note">Ninguna moto esperando.</p>'}
+        <h4 style="margin:10px 0 0">Electrodomésticos <span class="chip ${ev.length ? 'pill-warn' : ''}">${ev.length}</span></h4>
+        ${ev.map(r => fila(`<b>${esc(r.deudor || 'Sin nombre')}</b> · ${esc([r.tipo, r.marca].filter(Boolean).join(' '))}`, `N.° ${esc(r.numero)} · ${esc(r.pdv || '')} · retoma ${money(r.retValor) || '—'} · venta ${money(r.retVenta) || '—'}`, `data-ieaval="${esc(r.id)}"`)).join('') || '<p class="mc-note">Ningún electrodoméstico esperando.</p>'}
+      </div></section>`;
+    q('#ini-grid').querySelectorAll('[data-iaval]').forEach(b => b.onclick = () => MM.abrirAval(b.dataset.iaval));
+    q('#ini-grid').querySelectorAll('[data-ieaval]').forEach(b => b.onclick = () => ELE.abrir(b.dataset.ieaval, 'aprob'));
+    return;
+  }
   const m = window.MM ? MM.resumen() : null, l = window.LV ? LV.resumen() : null;
   q('#ini-acc').innerHTML = p && p.owner ? '<button class="btn primary" data-mtab="usuarios" data-crear="1">+ Crear usuarios</button>' : '';
   q('#ini-banner').innerHTML = m && m.dbDown ? '<div class="banner">No hay conexión con la base compartida en esta vista. Abre la aplicación desde claude.ai para ver y guardar los datos.</div>'
