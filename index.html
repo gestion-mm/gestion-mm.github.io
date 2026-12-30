@@ -3389,7 +3389,10 @@ async function saveMoto(prev, isNew, close, draft){
   if (v.estado === 'Avalúo') {
     const falta = ['rtValorContado','avValorCuota','avNumCuotas','avValorRetoma'].filter(k => !v[k]).map(k => LABEL[k]);
     if (falta.length) { if (stop('Para enviar el avalúo al jefe falta: ' + falta.join(', ') + '.')) return; }
-    const cambioValores = ['rtValorContado','avCI','avExt','avValorCuota','avNumCuotas','avCuotasPagadas','rtPagadoCuotas','avMesesUso','avCuotaNueva','rtValorSinPapeles','avValorRetoma','avValorSugerido'].some(k => String(prev[k] ?? '') !== String(v[k] ?? '')) || JSON.stringify(prev.avRepuestos || []) !== JSON.stringify(v.avRepuestos);
+    const camb = ['rtValorContado','avCI','avExt','avValorCuota','avNumCuotas','avCuotasPagadas','rtPagadoCuotas','avMesesUso','avCuotaNueva','rtValorSinPapeles','avValorRetoma','avValorSugerido'].filter(k => String(prev[k] ?? '') !== String(v[k] ?? ''));
+    // si solo se pusieron los valores que el jefe ya aprobó (retoma y venta), no se le vuelve a mandar
+    const soloLosDelJefe = prev.avEstado === 'Aprobado' && camb.length && camb.every(k => (k === 'avValorRetoma' && +v[k] === +prev.avValorAprobado) || (k === 'avValorSugerido' && +v[k] === +(prev.avVentaAprobado || prev.avValorSugerido)));
+    const cambioValores = (camb.length && !soloLosDelJefe) || JSON.stringify(prev.avRepuestos || []) !== JSON.stringify(v.avRepuestos);
     if (prev.estado !== 'Avalúo' || cambioValores || prev.avEstado === 'Devuelto') { v.avEstado = 'Pendiente'; v.avValorAprobado = null; v.avVentaAprobado = null; v.avAprobadoPor = null; v.avAprobadoEn = null; }
   }
   if (v.estado === 'En taller' && prev.estado !== 'En taller' && (prev.avEstado || v.avEstado) !== 'Aprobado') { if (stop('La moto solo puede pasar a taller cuando el jefe haya aprobado el avalúo.')) return; }
@@ -3939,7 +3942,7 @@ function eAbrir(id, ir){
   if ($('#eVerRetoma')) $('#eVerRetoma').onclick = ev => { ev.preventDefault(); const b = $('#eRetomaBox'); if (b) b.hidden = false; const a = $('#eRetomaAviso'); if (a) a.remove(); };
   if ($('#eReabrir')) $('#eReabrir').onclick = () => { const fs = $('#eReabrirBox').closest('fieldset');
     fs.querySelectorAll('input[id^="e_"], select[id^="e_"]').forEach(el => { el.disabled = false; });
-    $('#eReabrirBox').innerHTML = '<span><b>Ya puede corregir los valores.</b> Al guardar con cambios, el avalúo vuelve al jefe para que lo apruebe otra vez.</span>'; const f1 = fs.querySelector('#e_ecValorContado'); if (f1) f1.focus(); };
+    $('#eReabrirBox').innerHTML = '<span><b>Ya puede corregir los valores.</b> Si solo pone la retoma y la venta que el jefe aprobó, sigue aprobado. Si cambia otra cosa, el avalúo vuelve al jefe para que lo apruebe otra vez.</span>'; const f1 = fs.querySelector('#e_ecValorContado'); if (f1) f1.focus(); };
   if ($('#eIrRetoma')) $('#eIrRetoma').onclick = () => { const bx = $('#eRetomaBox'); if (bx) bx.hidden = false; const av = $('#eRetomaAviso'); if (av) av.remove(); const sf = $('#eSaldoFs'); if (sf) sf.hidden = false; const f = $('#e_fechaRetoma'); if (!f) return;
     f.scrollIntoView({block: 'center', behavior: 'smooth'}); const box = f.closest('fieldset'); if (box) { box.classList.add('bell-flash'); setTimeout(() => box.classList.remove('bell-flash'), 2500); } setTimeout(() => { f.focus(); try { f.showPicker && f.showPicker(); } catch (e) {} }, 400); };
   if ($('#eApOk')) $('#eApOk').onclick = () => eAprobar(true, salir);
@@ -4069,7 +4072,10 @@ async function eGuardar(salir, accion){
     if (f2.length) { if (falta('Para enviar el avalúo al jefe falta: ' + f2.join('; ') + '.')) return; }
     v.retEstado = 'Pendiente'; v.retAprobado = null; v.retNota = null; v.estado = 'Avalúo';
   }
-  if (v.retEstado === 'Aprobado' && ['ecValorContado','ecFechaVenta','ecCI','ecExt','ecValorCuota','ecNumCuotas','ecCuotasPagadas','ecPagado','ecUltimoPago','ecMesesUso','ecCuotaNueva','ecCondicion','ecOtros','capital','retValor','retVenta'].some(k => String(v[k] ?? '') !== String(prev[k] ?? ''))) { v.retEstado = 'Pendiente'; v.retAprobado = null; v.retVentaAprob = null; if (E_ANTES_VENTA.has(v.estado)) v.estado = 'Avalúo'; }
+  const cambE = ['ecValorContado','ecFechaVenta','ecCI','ecExt','ecValorCuota','ecNumCuotas','ecCuotasPagadas','ecPagado','ecUltimoPago','ecMesesUso','ecCuotaNueva','ecCondicion','ecOtros','capital','retValor','retVenta'].filter(k => String(v[k] ?? '') !== String(prev[k] ?? ''));
+  // si solo se pusieron los valores que el jefe ya aprobó (retoma y venta), sigue aprobado y no se le vuelve a mandar
+  const soloJefeE = cambE.length && cambE.every(k => (k === 'retValor' && +v[k] === +prev.retAprobado) || (k === 'retVenta' && +v[k] === +(prev.retVentaAprob || prev.vtAutorizado)));
+  if (v.retEstado === 'Aprobado' && cambE.length && !soloJefeE) { v.retEstado = 'Pendiente'; v.retAprobado = null; v.retVentaAprob = null; if (E_ANTES_VENTA.has(v.estado)) v.estado = 'Avalúo'; }
   const cambiaEstado = !isNew && v.estado !== prev.estado;
   if (cambiaEstado) {
     if (!E_PODER.has(prev.estado) && !S.owner) { if (falta('Este electrodoméstico ya salió (' + prev.estado + '). Solo Kenny puede cambiar su estado.')) return; }
