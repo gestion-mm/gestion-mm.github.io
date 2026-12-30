@@ -1726,6 +1726,56 @@ function hojaAvaluo(r){
     ${row(a.saldoCliente > 0 ? '<span class="rojo">Saldo pendiente del cliente</span>' : a.saldoCliente < 0 ? 'Saldo a favor del cliente' : 'El cliente queda a paz y salvo', a.saldoCliente > 0 ? `<span class="rojo">${m(a.saldoCliente)}</span>` : a.saldoCliente ? m(Math.abs(a.saldoCliente)) : '$0', 'grand' + (a.saldoCliente > 0 ? ' pend' : ''))}
   </tbody></table></div>`;
 }
+// ---- cuando el jefe aprueba el avalúo: mensaje de WhatsApp para el punto y carta de retoma 2 ----
+const pvFecha = iso => { if (!iso) return ''; const [y, m, d] = iso.split('-'); return `${d}-${C_MESES[+m - 1].slice(0, 3)}-${y}`; };
+const pvLarga = iso => { if (!iso) return ''; const [, m, d] = iso.split('-'); return `${d} de ${C_MESES[+m - 1]}`; };
+function msgPuntoMoto(r, ini){
+  const venta = +r.vtAutorizado || +r.avVentaAprobado || +r.avValorSugerido || 0, sal = saldoPendCliente(r), fin = r.tlLista || addHabiles(ini, 8);
+  const L = [`${r.deudor || ''}- ${r.pdv || ''}`, '', `La motocicleta ${r.linea || ''} – ${r.placa || ''}, chasis ${String(r.chasis || '').slice(-6)}, sale a la venta por un valor de ${money(venta) || '$0'}.`, '', 'Se entrega con:',
+    `✅ SOAT ${r.rtSoat === 'Sí' && r.rtSoatHasta ? 'hasta ' + pvFecha(r.rtSoatHasta) : 'para estrenar'}`,
+    `✅ Tecnomecánica ${r.rtTecno === 'Sí' && r.rtTecnoHasta ? 'vigente hasta ' + pvFecha(r.rtTecnoHasta) : 'para estrenar'}`, '✅ Traspaso incluido'];
+  if (r.rtPlaca === 'Sí' || +r.tlPlaca) L.push('✅ Placa');
+  L.push('', `Por favor, proceder con la reparación de acuerdo con el peritaje enviado. Se otorga un plazo de 8 días calendario para la entrega del vehículo. El arreglo puede iniciar a partir de ${ini === todayISO() ? 'hoy ' : 'el '}${pvLarga(ini)}, por lo tanto, la fecha límite de entrega es el ${pvLarga(fin)}. Si se presenta algún cambio o demoras en los repuestos requeridos, agradecería mantenerme informada.`, '',
+    sal > 0 ? `El cliente queda pendiente con un saldo de: ${money(sal)}. (guardar carpeta)` : 'El cliente quedó paz y salvo.', '',
+    'Tener en cuenta principalmente los repuestos genéricos; si no hay, proceder con repuestos originales.', '', 'Quedo atenta.');
+  return L.join('\n');
+}
+function msgPuntoEle(r){
+  const venta = +r.vtAutorizado || +r.retVentaAprob || +r.retVenta || 0, sal = eSaldo(r);
+  const art = [r.tipo, r.referencia, r.marca].filter(Boolean).join(' ').toUpperCase();
+  return [`${r.deudor || ''}`, '', `${art}   sale a la venta por un valor de ${money(venta) || '$0'}`, '',
+    sal > 0 ? `El cliente queda pendiente con un saldo de: ${money(sal)}. (guardar carpeta)` : 'El cliente quedó paz y salvo.'].join('\n');
+}
+async function pvCopiar(txt, btn){
+  let ok = false; try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {}
+  if (!ok) { const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); }
+  const o = btn.textContent; btn.textContent = ok ? '✓ Copiado, péguelo en WhatsApp' : 'No se pudo copiar: selecciónelo y cópielo a mano'; setTimeout(() => { btn.textContent = o; }, 3000);
+}
+function postAvalDraw(cual){
+  const box = $(cual === 'm' ? '#postAval' : '#ePostAval'); if (!box) return;
+  const r = cual === 'm' ? S.editCur : (E.edit && E.edit.cur);
+  const ok = r && r.id && (cual === 'm' ? r.avEstado === 'Aprobado' : r.retEstado === 'Aprobado');
+  if (!ok || !isEnc()) { box.innerHTML = ''; return; }
+  const sal = cual === 'm' ? saldoPendCliente(r) : eSaldo(r), debe = sal > 0;
+  const tipo = (cual === 'm' ? 'retoma2' : 'eretoma2') + (debe ? '' : 'p');
+  const iniPrev = (box.querySelector('.pv-ini') || {}).value;
+  const ini = cual === 'm' ? (r.tlEntrada || iniPrev || todayISO()) : null;
+  const msg = cual === 'm' ? msgPuntoMoto(r, ini) : msgPuntoEle(r);
+  box.innerHTML = `<div class="banner" style="margin-top:12px;display:block">
+    <h3 style="margin:0 0 6px">Avalúo aprobado: listo para el punto de venta</h3>
+    <p class="small" style="margin:0 0 8px">${debe ? `<b class="rojo">El cliente queda debiendo ${money(sal)}</b>` : '<b>El cliente queda a paz y salvo</b>'}. Así va el mensaje para el punto (sale de lo guardado; si cambia algo, guarde y vuelva a abrir):</p>
+    ${cual === 'm' && !r.tlEntrada ? `<div class="field" style="max-width:260px;margin-bottom:6px"><label>El arreglo puede iniciar el</label><input type="date" class="pv-ini" value="${esc(ini)}"></div>` : ''}
+    <textarea readonly rows="${msg.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 80)), 1)}" style="width:100%;font:inherit;font-size:13px;white-space:pre-wrap">${esc(msg)}</textarea>
+    <div class="nov-actions" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px">
+      <button type="button" class="btn primary pv-copiar">Copiar mensaje para WhatsApp</button>
+      <button type="button" class="btn pv-carta">Hacer la carta: ${esc(C_TIPOS[tipo])}</button>
+    </div>
+    <p class="small muted" style="margin:6px 0 0">La carta se abre ya llena con los datos ${cual === 'm' ? 'de la moto' : 'del electrodoméstico'}${debe ? ' y el saldo' : ''}; solo revise, guarde y descargue el PDF. Si tiene cambios sin guardar aquí, guárdelos antes.</p>
+  </div>`;
+  box.querySelector('.pv-copiar').onclick = e => pvCopiar(box.querySelector('textarea').value, e.currentTarget);
+  const pi = box.querySelector('.pv-ini'); if (pi) pi.onchange = () => postAvalDraw(cual);
+  box.querySelector('.pv-carta').onclick = () => cAbrir(null, tipo, cual === 'm' ? {q: r.placa || r.deudor, sel: `[data-cm="${r.id}"]`} : {q: r.deudor, sel: `[data-ce="${r.id}"]`});
+}
 // Colombian public holidays (Ley 18 de 1983 / Ley Emiliani): fixed, moved to Monday, and Easter-based
 const _fest = {};
 function festivos(y){
@@ -2650,7 +2700,7 @@ function avaluoSection(input, cur, enc){
     <h3 style="margin:14px 0 8px">Nueva financiación por el tiempo de uso (opcional)</h3><p class="small muted" style="margin:0 0 8px">Cuando no se le cobra el crédito completo sino solo los meses que usó la moto.</p><div class="fgrid">${g('refi')}</div>
     <h3 style="margin:14px 0 8px">La moto</h3><div class="fgrid">${g('moto')}</div>
     <h3 style="margin:14px 0 8px">Gastos que se le suman al cliente</h3><div class="fgrid">${g('suma')}</div>
-    <h3 style="margin:14px 0 8px">Hoja de avalúo</h3><div id="hojaLive"></div>
+    <h3 style="margin:14px 0 8px">Hoja de avalúo</h3><div id="hojaLive"></div><div id="postAval"></div>
     ${jefe ? `<div class="aprob" id="aprobBox"><h3 style="margin:0 0 8px">Aprobación del jefe</h3>
       ${[['Ret', 'el valor de retoma', cur.avValorRetoma], ['Vta', 'el valor de venta con todo', cur.avValorSugerido]].map(([k, l, v]) => `<div class="panel" style="box-shadow:none;margin:0 0 10px;padding:10px 12px">
         <p style="margin:0 0 6px">¿Está de acuerdo con ${l} propuesto: <b>${+v ? money(v) : 'no se escribió'}</b>?</p>
@@ -2821,6 +2871,7 @@ function avCalcLive(){
   for (const f of FIELDS) { const el = $('#f_'+f.k); if (!el) continue; let v = el.value; if (f.t==='money'||f.t==='int') v = +(v.replace(/[^\d]/g,'')) || 0; r[f.k] = v; }
   r.avRepuestos = S.editRep || [];
   box.innerHTML = hojaAvaluo(r);
+  postAvalDraw('m');
 }
 
 function rtCalc(){
@@ -3841,7 +3892,7 @@ function eAbrir(id, ir){
         <h3 style="margin:14px 0 8px">El artículo</h3><div class="fgrid">${inp('ecCondicion', 'Condiciones del artículo', {sel: ['Buena', 'Regular', 'Mala'], dis: D})}${inp('retVenta', 'Valor de venta propuesto', {money: 1, dis: D})}${inp('retValor', 'Valor de retoma propuesto', {money: 1, dis: D})}</div>
         <h3 style="margin:14px 0 8px">Gastos que se le suman al cliente</h3><div class="fgrid">${inp('ecOtros', 'Otros gastos', {money: 1, dis: D, hint: 'Si lo deja vacío, se suman los intereses por mora y los gastos de la ficha. Puede cambiarlo.'})}</div>
         <h3 style="margin:14px 0 8px">Hoja de avalúo</h3><div id="eHoja"></div>`; })()}
-        <div id="eRetCalc" class="small" style="margin-top:8px"></div>
+        <div id="eRetCalc" class="small" style="margin-top:8px"></div><div id="ePostAval"></div>
         ${enc && !ro && E_ANTES_VENTA.has(cur.estado) && cur.retEstado !== 'Pendiente' && cur.retEstado !== 'Aprobado' ? '<div class="nov-actions" style="margin-top:10px"><button type="button" class="btn primary" id="eEnviarRet">Enviar avalúo al jefe</button><span class="small muted">Pasa a la etapa Avalúo y le llega al jefe para aprobar.</span></div>' : ''}
         ${jefeAprueba ? `<div class="aprob" id="eAprob"><h3 style="margin:0 0 8px">Aprobación del jefe</h3>
           <div class="tbl-wrap" style="margin:0 0 10px"><table><tbody>
@@ -3916,6 +3967,7 @@ function eSync(){
   const ds = nDS(r.tieneDS), w = $('#e_waDS'); if (w) w.closest('.field').hidden = !ds;
   const cu = $('#eCuenta'); if (cu) cu.innerHTML = `Para recuperarlo debe pagar <b>${money(eRecuperar(r)) || '$0'}</b> (vencido + intereses + gastos${eAbonado(r) ? ' − abonos' : ''}). `;
   const hj = $('#eHoja'); if (hj) hj.innerHTML = eHoja(r);
+  postAvalDraw('e');
   const mu = $('#e_ecMesesUso'); if (mu) mu.placeholder = eAval(r).mesesAuto ? String(eAval(r).mesesAuto) : '';
   const rc = $('#eRetCalc'); if (rc) rc.innerHTML = eRetoma(r) ? `Debe en total ${money(eDeudaTotal(r))} − retoma ${money(eRetoma(r))} = ${eSaldo(r) > 0 ? `<b class="rojo">el cliente queda debiendo ${money(eSaldo(r))}</b>` : '<b>el cliente queda a paz y salvo</b>'}.` : '';
   const sf = $('#eSaldoFs'); if (sf) sf.hidden = !(r.retEstado === 'Aprobado' || !E_ANTES_VENTA.has(st) || isJefe());
@@ -4157,8 +4209,10 @@ const cPuntos = () => [...new Set((typeof E_PDVS !== 'undefined' ? E_PDVS : PDVS
 const cPdvDe = r => String((r.d && r.d.ciudad) || '').toUpperCase().trim();
 const C_EMPRESA = 'INVERSIONES MOTOS Y MOTOCARROS SAS', C_NIT = '900499748-7', C_CEL = '3208086239', C_CORREO = 'carteramym17@gmail.com';
 const C_PIE = ['INVERSIONES MOTOS Y MOTOCARROS S.A.S. · NIT 900.499.748-7', 'Cll. 21 # 6-63, B/ Loma Fresca, Caucasia – Antioquia'];
-const C_TIPOS = {entrega: 'Entrega voluntaria del vehículo', visita: 'Constancia de visita', retoma1: 'Notificación de retoma', retoma2: 'Retoma con saldo pendiente', eentrega: 'Entrega voluntaria (electrodoméstico)', eretoma: 'Retoma de electrodoméstico'};
-const C_ELE = new Set(['eentrega', 'eretoma']);
+const C_TIPOS = {entrega: 'Entrega voluntaria del vehículo', visita: 'Constancia de visita', retoma1: 'Notificación de retoma', retoma2: 'Retoma con saldo pendiente', retoma2p: 'Retoma a paz y salvo', eentrega: 'Entrega voluntaria (electrodoméstico)', eretoma: 'Retoma de electrodoméstico', eretoma2: 'Retoma de electrodoméstico con saldo pendiente', eretoma2p: 'Retoma de electrodoméstico a paz y salvo'};
+const C_ELE = new Set(['eentrega', 'eretoma', 'eretoma2', 'eretoma2p']);
+// retoma 2: la carta final después de vender, con saldo pendiente o a paz y salvo
+const C_R2 = new Set(['retoma2', 'retoma2p', 'eretoma2', 'eretoma2p']);
 // direcciones de los puntos de venta (Excel DIRECCIONES de Kenny, nov. 2026): la constancia de visita las trae sola
 const C_DIR = {
   'SINCELEJO': 'Calle 15 Nº 11-84, Avenida San Carlos',
@@ -4186,8 +4240,11 @@ const C_TDESC = {
   visita: ['Constancia de visita', 'Requerimiento de pago y entrega, con el saldo en mora.'],
   retoma1: ['Notificación de retoma', 'Se hace efectiva la dación en pago; 3 días para pagar o abonar.'],
   retoma2: ['Retoma con saldo pendiente', 'La moto no cubrió la deuda: se informa el saldo que queda.'],
+  retoma2p: ['Retoma a paz y salvo', 'La moto cubrió toda la deuda: la obligación queda cancelada.'],
   eentrega: ['Entrega voluntaria de electrodoméstico', 'Se le pide entregar el artículo en 5 días hábiles.'],
   eretoma: ['Retoma de electrodoméstico', 'Se hace efectiva la dación en pago del artículo.'],
+  eretoma2: ['Retoma con saldo pendiente', 'El artículo no cubrió la deuda: se informa el saldo que queda.'],
+  eretoma2p: ['Retoma a paz y salvo', 'El artículo cubrió toda la deuda: la obligación queda cancelada.'],
 };
 const C_COMUNES = ['nombre', 'cc', 'direccion', 'ciudadCliente', 'dsNombre', 'dsCc', 'ds2Nombre', 'ds2Cc', 'tel', 'almacen'];
 const C_PIE_RETOMA = 'Inversiones Motos y Motocarros SAS NIT 9004997487 Dirección Calle 21 Nº 6-69 Barrio Loma Fresca- Caucasia-Antioquia teléfono: 3208086239 Correo electrónico: carteramym17@gmail.com';
@@ -4353,9 +4410,9 @@ function cRender(){
       <div class="car-menu-list" role="menu">
         <button type="button" role="menuitem" id="cLoteBtn" class="car-menu-lote"><b>Varias cartas a la vez</b><span>Suba varias tarjetas y sale una carta (un PDF) por cada cliente.</span></button>
         <p class="car-menu-g">Motos</p>
-        ${['entrega', 'visita', 'retoma1', 'retoma2'].map(t => `<button type="button" role="menuitem" data-cnueva="${t}"><b>${esc(C_TDESC[t][0])}</b><span>${esc(C_TDESC[t][1])}</span></button>`).join('')}
+        ${['entrega', 'visita', 'retoma1', 'retoma2', 'retoma2p'].map(t => `<button type="button" role="menuitem" data-cnueva="${t}"><b>${esc(C_TDESC[t][0])}</b><span>${esc(C_TDESC[t][1])}</span></button>`).join('')}
         <p class="car-menu-g">Electrodomésticos (Casanova)</p>
-        ${['eentrega', 'eretoma'].map(t => `<button type="button" role="menuitem" data-cnueva="${t}"><b>${esc(C_TDESC[t][0])}</b><span>${esc(C_TDESC[t][1])}</span></button>`).join('')}
+        ${['eentrega', 'eretoma', 'eretoma2', 'eretoma2p'].map(t => `<button type="button" role="menuitem" data-cnueva="${t}"><b>${esc(C_TDESC[t][0])}</b><span>${esc(C_TDESC[t][1])}</span></button>`).join('')}
       </div></details>` : ''}
     ${S.owner && cSinSaldo() ? `<div class="car-saldo" role="alert"><div><b>Se acabó el saldo del lector de tarjetas.</b> Lo detectó <span data-name="${esc(C.aviso.por || '')}">${esc(who(C.aviso.por).name)}</span> el ${esc(cFH(C.aviso.at))}. Mientras tanto se usa el lector gratuito.<br><span class="small">Recárguelo en <b>console.anthropic.com → Billing</b>. Cuando el lector vuelva a leer, este aviso se quita solo.</span></div>${!S.readOnly ? '<button class="btn" id="cSaldoOk">Ya recargué</button>' : ''}</div>` : ''}
     ${C.cargado && cPuede() ? cPanelRevisar(G) : ''}
@@ -4421,6 +4478,22 @@ const C_CAMPOS = {
     ['g', 'Vehículo'], ['marca', 'Marca', {req: 1}], ['linea', 'Línea', {req: 1}], ['modelo', 'Modelo', {req: 1}], ['motor', 'Motor', {req: 1}], ['chasis', 'Chasis'], ['placa', 'Placa', {req: 1}], ['color', 'Color'], ['servicio', 'Servicio', {sel: ['PARTICULAR', 'PÚBLICO']}],
     ['g', 'Saldo pendiente'], ['saldo', 'Saldo que quedó debiendo después de la retoma', {money: 1, req: 1}],
   ],
+  retoma2p: [
+    ['g', 'Carta'], ['ciudad', 'Punto de venta', {req: 1, pdv: 1}], ['fecha', 'Fecha de la carta', {date: 1, req: 1}],
+    ['g', 'Cliente'], ['nombre', 'Nombre del deudor', {req: 1, wide: 1}], ['cc', 'Cédula del deudor', {req: 1}], ['dsNombre', 'Deudor solidario (si tiene)', {wide: 1}], ['dsCc', 'Cédula del deudor solidario'], ['ciudadCliente', 'Ciudad del deudor', {req: 1}],
+    ['g', 'Vehículo'], ['marca', 'Marca', {req: 1}], ['linea', 'Línea', {req: 1}], ['modelo', 'Modelo', {req: 1}], ['motor', 'Motor', {req: 1}], ['chasis', 'Chasis'], ['placa', 'Placa', {req: 1}], ['color', 'Color'], ['servicio', 'Servicio', {sel: ['PARTICULAR', 'PÚBLICO']}],
+  ],
+  eretoma2: [
+    ['g', 'Carta'], ['ciudad', 'Punto de venta', {req: 1, pdv: 1}], ['fecha', 'Fecha de la carta', {date: 1, req: 1}],
+    ['g', 'Cliente'], ['nombre', 'Nombre del deudor', {req: 1, wide: 1}], ['cc', 'Cédula del deudor', {req: 1}], ['dsNombre', 'Deudor solidario (si tiene)', {wide: 1}], ['dsCc', 'Cédula del deudor solidario'], ['ciudadCliente', 'Ciudad del deudor', {req: 1}],
+    ['g', 'Electrodoméstico'], ['articulo', 'Artículo (ej.: TV 50")', {req: 1}], ['marca', 'Marca', {req: 1}], ['color', 'Color'], ['codigo', 'Código'],
+    ['g', 'Saldo pendiente'], ['saldo', 'Saldo que quedó debiendo después de la retoma', {money: 1, req: 1}],
+  ],
+  eretoma2p: [
+    ['g', 'Carta'], ['ciudad', 'Punto de venta', {req: 1, pdv: 1}], ['fecha', 'Fecha de la carta', {date: 1, req: 1}],
+    ['g', 'Cliente'], ['nombre', 'Nombre del deudor', {req: 1, wide: 1}], ['cc', 'Cédula del deudor', {req: 1}], ['dsNombre', 'Deudor solidario (si tiene)', {wide: 1}], ['dsCc', 'Cédula del deudor solidario'], ['ciudadCliente', 'Ciudad del deudor', {req: 1}],
+    ['g', 'Electrodoméstico'], ['articulo', 'Artículo (ej.: TV 50")', {req: 1}], ['marca', 'Marca', {req: 1}], ['color', 'Color'], ['codigo', 'Código'],
+  ],
   visita: [
     ['g', 'Visita'], ['ciudad', 'Punto de venta', {req: 1, pdv: 1}], ['fecha', 'Fecha en que se hace la carta (no se imprime: la fecha y la hora de la visita se escriben a mano)', {date: 1, req: 1}],
     ['g', 'Cliente'], ['nombre', 'Nombre del deudor', {req: 1, wide: 1}], ['cc', 'Cédula del deudor', {req: 1}], ['direccion', 'Dirección del deudor', {req: 1, wide: 1}],
@@ -4439,7 +4512,7 @@ for (const lst of Object.values(C_CAMPOS)) {
 }
 // líneas de los deudores solidarios debajo del nombre del deudor
 function cDS(parrafo, d, pre = '', sep = ', cc '){ const L = [[d.dsNombre, d.dsCc], [d.ds2Nombre, d.ds2Cc]].filter(x => x[0]); L.forEach(([n, c]) => parrafo([[`${pre}${n}${c ? sep + c : ''}`, true]], {after: 0})); return L.length; }
-function cAbrir(id, tipoNuevo){
+function cAbrir(id, tipoNuevo, pre){
   cIniciar();
   const r = id ? C.docs[id] : null, tipo = r ? r.tipo : tipoNuevo, ro = !cPuede();
   const hoy = todayISO();
@@ -4494,6 +4567,13 @@ ${tipo === 'visita' || C_ELE.has(tipo) ? `        <p class="small muted" style="
   if ($('#cDel')) $('#cDel').onclick = async () => { const b = $('#cDel'); if (b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = '¿Seguro? Toca otra vez'; return; }
     await S.db.doc('cartas/' + r.id).set({...C.docs[r.id], id: undefined, eliminada: {at: new Date().toISOString(), por: actorId()}}); toast('Carta eliminada'); salir(); };
   const mi = $('#cMoto');
+  // retoma 2: el saldo sale del avalúo registrado; si no cuadra con el tipo de carta se avisa
+  let saldoReg = null;
+  const cSaldoDe = v => { if (!C_R2.has(tipo)) return; saldoReg = Math.round(+v || 0); if (saldoReg > 0 && $('#c_saldo')) { $('#c_saldo').value = ''; pon('saldo', saldoReg); } };
+  const cAvisoSaldo = () => { if (!C_R2.has(tipo) || saldoReg == null) return ''; const p = tipo.endsWith('p');
+    if (saldoReg > 0 && p) return `<div class="small" style="color:#b91c1c;margin-top:4px"><b>Ojo:</b> según el avalúo registrado el cliente queda debiendo ${money(saldoReg)}. Para este caso use la carta «${esc(C_TDESC[tipo.slice(0, -1)][0])}».</div>`;
+    if (saldoReg <= 0 && !p) return `<div class="small" style="color:#b91c1c;margin-top:4px"><b>Ojo:</b> según el avalúo registrado el cliente queda a paz y salvo. Para este caso use la carta «${esc(C_TDESC[tipo + 'p'][0])}».</div>`;
+    return saldoReg > 0 ? `<div class="small" style="margin-top:4px">El saldo pendiente (${money(saldoReg)}) se llenó solo con el avalúo registrado.</div>` : ''; };
   const pon = (k, v) => { const el = $('#c_' + k); if (!el || v == null || v === '') return;
     if (el.tagName === 'SELECT' && k === 'ciudad') { const V = String(v).toUpperCase().trim(); let op = [...el.options].find(o => nid(o.value) === nid(V)); if (!op) { op = new Option(V, V); el.add(op, 1); } el.value = op.value; return; }
     el.value = el.classList.contains('money-in') ? (+v).toLocaleString('es-CO') : (el.type === 'date' || el.type === 'time' || el.tagName === 'SELECT') ? v : String(v).toUpperCase(); };
@@ -4522,23 +4602,27 @@ ${tipo === 'visita' || C_ELE.has(tipo) ? `        <p class="small muted" style="
       const m = x.d.placa && !C_ELE.has(tipo) ? records().find(z => nid(z.placa) === nid(x.d.placa)) : null;
       if (C_ELE.has(tipo) && typeof eLista === 'function') { const e = eLista().filter(z => nid(z.deudor) === nid(x.d.nombre)).sort((a, b) => String(b.fechaRecibo || '').localeCompare(String(a.fechaRecibo || '')))[0];
         if (e) { if (!junto.ciudadCliente && e.pdv) junto.ciudadCliente = e.pdv; if (e.fechaRecibo) junto.fechaEntrega = e.fechaRecibo; } }
-      if (m) { if (!junto.ciudadCliente && m.pdv) junto.ciudadCliente = m.pdv; if (m.fechaRecibo) junto.fechaEntrega = m.fechaRecibo; }
+      if (m) { if (!junto.ciudadCliente && m.pdv) junto.ciudadCliente = m.pdv; if (m.fechaRecibo) junto.fechaEntrega = m.fechaRecibo; cSaldoDe(saldoPendCliente(m)); }
+      if (C_ELE.has(tipo) && C_R2.has(tipo) && typeof eLista === 'function') { const e = eLista().filter(z => nid(z.deudor) === nid(x.d.nombre)).sort((a, b) => String(b.fechaRecibo || '').localeCompare(String(a.fechaRecibo || '')))[0]; if (e) { if (!junto.cc && e.cedula) junto.cc = e.cedula; cSaldoDe(eSaldo(e)); } }
       for (const [k, v] of Object.entries(junto)) pon(k, v);
       autoFecha(); autoDir();
-      cTotal(); res.innerHTML = `<span class="small">Listo: se copiaron los datos de ${todas.length > 1 ? todas.length + ' cartas anteriores' : 'la carta del ' + esc(fd(x.d.fecha))}${m ? ' y de la moto registrada' : ''}. Revisa la fecha${tipo === 'visita' ? ' y el saldo en mora' : tipo === 'retoma1' ? ' y la fecha de entrega' : tipo === 'retoma2' ? ' y el saldo pendiente' : ''} y guarda.</span>`; mi.value = '';
+      cTotal(); res.innerHTML = `<span class="small">Listo: se copiaron los datos de ${todas.length > 1 ? todas.length + ' cartas anteriores' : 'la carta del ' + esc(fd(x.d.fecha))}${m ? ' y de la moto registrada' : ''}. Revisa la fecha${tipo === 'visita' ? ' y el saldo en mora' : tipo === 'retoma1' ? ' y la fecha de entrega' : /^e?retoma2$/.test(tipo) ? ' y el saldo pendiente' : ''} y guarda.</span>${cAvisoSaldo()}`; mi.value = '';
     });
     res.querySelectorAll('[data-ce]').forEach(b => b.onclick = () => {
       const e = eLista().find(x => x.id === b.dataset.ce); if (!e) return;
-      pon('nombre', e.deudor); pon('ciudad', e.pdv); pon('ciudadCliente', e.pdv); const ref = String(e.referencia || ''), cod = e.codigo || (ref.match(/c[oó]d\.?\s*([\w-]+)/i) || [])[1] || ''; pon('articulo', ref.split('·')[0].trim() || e.tipo); pon('marca', e.marca); pon('color', e.color); pon('codigo', cod); pon('fechaEntrega', e.fechaRecibo); autoFecha();
-      res.innerHTML = '<span class="small">Listo: se llenaron los datos del electrodoméstico registrado. Revísalos y completa lo que falte (color, código…).</span>'; mi.value = '';
+      pon('nombre', e.deudor); pon('ciudad', e.pdv); pon('ciudadCliente', e.pdv); const ref = String(e.referencia || ''), cod = e.codigo || (ref.match(/c[oó]d\.?\s*([\w-]+)/i) || [])[1] || ''; { const r0 = ref.split('·')[0].trim(); pon('articulo', e.tipo && !nid(r0).includes(nid(e.tipo)) ? [e.tipo, r0].filter(Boolean).join(' ') : (r0 || e.tipo)); } pon('marca', e.marca); pon('color', e.color); pon('codigo', cod); pon('fechaEntrega', e.fechaRecibo); pon('cc', e.cedula); autoFecha(); cSaldoDe(eSaldo(e));
+      res.innerHTML = '<span class="small">Listo: se llenaron los datos del electrodoméstico registrado. Revísalos y completa lo que falte (color, código…).</span>' + cAvisoSaldo(); mi.value = '';
     });
     res.querySelectorAll('[data-cm]').forEach(b => b.onclick = () => {
       const m = records().find(x => x.id === b.dataset.cm); if (!m) return;
       pon('nombre', m.deudor); pon('placa', m.placa); pon('marca', m.marca); pon('linea', m.linea); pon('modelo', m.modelo); pon('chasis', m.chasis); pon('motor', m.motor); pon('color', m.color);
-      pon('ciudadCliente', m.pdv); pon('ciudad', m.pdv); autoDir(); pon('fechaEntrega', m.fechaRecibo); autoFecha();
-      res.innerHTML = `<span class="small">Listo: se llenaron los datos de la moto${tipo === 'retoma1' ? ' (con la fecha de entrega)' : ''}. Revísalos${tipo === 'retoma2' ? ' y escribe el saldo pendiente' : ''}.</span>`; mi.value = '';
+      pon('ciudadCliente', m.pdv); pon('ciudad', m.pdv); autoDir(); pon('fechaEntrega', m.fechaRecibo); autoFecha(); cSaldoDe(saldoPendCliente(m));
+      res.innerHTML = `<span class="small">Listo: se llenaron los datos de la moto${tipo === 'retoma1' ? ' (con la fecha de entrega)' : ''}. Revísalos.</span>${cAvisoSaldo()}`; mi.value = '';
     });
   };
+  // abierta desde la moto o el electro con el avalúo aprobado: se llena sola (cartas anteriores del cliente + el registro)
+  if (pre && mi && !id) { const paso = sel => { mi.value = pre.q; mi.oninput(); const b = $('#cMotoRes ' + sel); if (b) { b.click(); return $('#cMotoRes').innerHTML; } return ''; };
+    const a = paso('[data-cc]'), b = paso(pre.sel); $('#cMotoRes').innerHTML = b || a || ''; mi.value = ''; }
   // retomas: la fecha en que se entregó sale sola de la fecha de retención registrada en Motos retenidas / Electrodomésticos
   // constancia de visita: al escoger el punto de venta se pone la dirección de ese almacén
   function autoDir(){
@@ -4701,7 +4785,7 @@ const C_WIN = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›
 const cTxt = t => String(t ?? '').replace(/[‐-‒]/g, '-').split('').map(ch => ch.charCodeAt(0) <= 255 || C_WIN.includes(ch) ? ch : '?').join('');
 async function cDescargar(r){
   const pdf = await cHacerPdf(r.tipo, r.d);
-  const nombre = `${({entrega: 'Carta entrega voluntaria', visita: 'Constancia de visita', retoma1: 'Notificacion de retoma', retoma2: 'Retoma con saldo pendiente', eentrega: 'Entrega voluntaria electrodomestico', eretoma: 'Retoma electrodomestico'})[r.tipo] || 'Carta'} - ${(r.d.nombre || '').slice(0, 40)} - ${r.d.placa || (r.d.codigo ? 'cod ' + r.d.codigo : '') || r.d.cc || ''}.pdf`.replace(/ - \.pdf$/, '.pdf').replace(/[\\/:*?"<>|]/g, '');
+  const nombre = `${({entrega: 'Carta entrega voluntaria', visita: 'Constancia de visita', retoma1: 'Notificacion de retoma', retoma2: 'Retoma con saldo pendiente', retoma2p: 'Retoma paz y salvo', eentrega: 'Entrega voluntaria electrodomestico', eretoma: 'Retoma electrodomestico', eretoma2: 'Retoma electro saldo pendiente', eretoma2p: 'Retoma electro paz y salvo'})[r.tipo] || 'Carta'} - ${(r.d.nombre || '').slice(0, 40)} - ${r.d.placa || (r.d.codigo ? 'cod ' + r.d.codigo : '') || r.d.cc || ''}.pdf`.replace(/ - \.pdf$/, '.pdf').replace(/[\\/:*?"<>|]/g, '');
   const blob = new Blob([pdf], {type: 'application/pdf'});
   if (window.claude && window.claude.downloads && window.claude.downloads.save) { try { await window.claude.downloads.save(blob, nombre); return; } catch (e) {} }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -4715,7 +4799,7 @@ async function cHacerPdf(tipo, d){
   const logoCas = C_ELE.has(tipo) ? await doc.embedJpg(b64(C_LOGO_CAS)) : null, logo = await doc.embedJpg(b64(C_LOGO)), firma = await doc.embedPng(b64(C_FIRMA));
   const cm = 28.3465, carta = tipo === 'visita';
   const W = carta ? 21.59 * cm : 21.0 * cm, H = carta ? 27.94 * cm : 29.7 * cm;
-  const M = carta ? {l: 2.0 * cm, r: 2.0 * cm, t: 0.9 * cm, b: 2.3 * cm} : {l: 2.5 * cm, r: 2.5 * cm, t: 1.2 * cm, b: tipo.startsWith('retoma') || tipo === 'eretoma' ? 2.4 * cm : 2.2 * cm};
+  const M = carta ? {l: 2.0 * cm, r: 2.0 * cm, t: 0.9 * cm, b: 2.3 * cm} : {l: 2.5 * cm, r: 2.5 * cm, t: 1.2 * cm, b: tipo.startsWith('retoma') || tipo.startsWith('eretoma') ? 2.4 * cm : 2.2 * cm};
   const ancho = W - M.l - M.r, NEGRO = rgb(0, 0, 0), AZUL = rgb(0.075, 0.157, 0.42), GRIS = rgb(0.85, 0.89, 0.95);
   const T = carta ? 9.4 : 10.5;
   let page, y;
@@ -4728,7 +4812,7 @@ async function cHacerPdf(tipo, d){
       page.drawImage(logoCas, {x: W - M.r - cw, y: H - M.t - lh / 2 - ch / 2, width: cw, height: ch});
     } else page.drawImage(logo, {x: carta ? (W - lw) / 2 : W - M.r - lw, y: H - M.t - lh, width: lw, height: lh});
     y = H - M.t - lh - (carta ? 10 : 14);
-    if (tipo.startsWith('retoma') || tipo === 'eretoma') {
+    if (tipo.startsWith('retoma') || tipo.startsWith('eretoma')) {
       const lineasPie = []; let cur = '';
       for (const w of cTxt(C_PIE_RETOMA).split(' ')) { const t = cur ? cur + ' ' + w : w; if (F.widthOfTextAtSize(t, 7.5) > ancho && cur) { lineasPie.push(cur); cur = w; } else cur = t; } lineasPie.push(cur);
       lineasPie.forEach((t, i) => page.drawText(t, {x: (W - F.widthOfTextAtSize(t, 7.5)) / 2, y: 1.3 * cm - i * 10, size: 7.5, font: F, color: NEGRO}));
@@ -4766,7 +4850,7 @@ async function cHacerPdf(tipo, d){
     filas.forEach((fila, i) => {
       const lineasCelda = fila.map((c, j) => { const f = (o.head && i === 0) || (o.boldCol0 && j === 0) ? FB : F; const t = cTxt(c); const out = []; let cur = '';
         for (const w of t.split(' ')) { const tt = cur ? cur + ' ' + w : w; if (f.widthOfTextAtSize(tt, size) > cols[j] - 8 && cur) { out.push(cur); cur = w; } else cur = tt; } out.push(cur); return {out, f}; });
-      const h = Math.max(alto, ...lineasCelda.map(c => c.out.length * size * 1.2 + size * 0.9));
+      const h = Math.max(alto, ...lineasCelda.map(c => c.out.length * size * 1.2 + size * (o.pad ?? 0.9)));
       lugar(h);
       let x = M.l;
       fila.forEach((c, j) => {
@@ -4782,8 +4866,8 @@ async function cHacerPdf(tipo, d){
   };
   const linea = (x1, x2, yy, dash) => page.drawLine({start: {x: x1, y: yy}, end: {x: x2, y: yy}, thickness: 0.6, color: NEGRO, dashArray: dash ? [4, 3] : undefined});
   nueva();
-  const tablaVehiculo = () => tabla([['Marca', d.marca], ['Línea', d.linea], ['Modelo', d.modelo], ['Motor', d.motor], ['Chasis', d.chasis], ['Placa', d.placa], ['Color', d.color], ['Servicio', d.servicio]].map(([a, b]) => [a, b || '']), {cols: [ancho * 0.22, ancho * 0.78], boldCol0: true, alto: T * (tipo === 'retoma2' ? 1.55 : 1.9)});
-  const tablaArticulo = () => tabla([['Artículo', d.articulo], ['Marca', d.marca], ['Color', d.color], ['Código', d.codigo]].map(([a, b]) => [a, b || '']), {cols: [ancho * 0.22, ancho * 0.78], boldCol0: true, alto: T * 1.9});
+  const tablaVehiculo = () => tabla([['Marca', d.marca], ['Línea', d.linea], ['Modelo', d.modelo], ['Motor', d.motor], ['Chasis', d.chasis], ['Placa', d.placa], ['Color', d.color], ['Servicio', d.servicio]].map(([a, b]) => [a, b || '']), {cols: [ancho * 0.22, ancho * 0.78], boldCol0: true, alto: T * (C_R2.has(tipo) ? 1.55 : 1.9), pad: C_R2.has(tipo) ? 0.5 : 0.9});
+  const tablaArticulo = () => tabla([['Artículo', d.articulo], ['Marca', d.marca], ['Color', d.color], ['Código', d.codigo]].map(([a, b]) => [a, b || '']), {cols: [ancho * 0.22, ancho * 0.78], boldCol0: true, alto: T * (C_R2.has(tipo) ? 1.55 : 1.9), pad: C_R2.has(tipo) ? 0.5 : 0.9});
   const fechaNum = iso => { if (!iso) return ''; const [y, m, dd] = iso.split('-'); return `${dd}/${m}/${y}`; };
 
   if (tipo === 'retoma1') {
@@ -4834,19 +4918,26 @@ async function cHacerPdf(tipo, d){
     linea(M.l, M.l + 7.5 * cm, y, false); espacio(2);
     parrafo([['Kenny Hoyos', true]], {after: 0}); parrafo([['Líder de Cartera', true]], {after: 0}); parrafo([[C_EMPRESA + ' · NIT ' + C_NIT, false]], {after: 0});
     parrafo([['Celular: ', true], [C_CEL, false]], {after: 0}); parrafo([['Correo electrónico: ', true], [C_CORREO, false]], {after: 0});
-  } else if (tipo === 'retoma2') {
+  } else if (C_R2.has(tipo)) {
+    const ele = C_ELE.has(tipo), pys = tipo.endsWith('p'), bien = ele ? 'artículo' : 'vehículo';
     const dos = !!(d.dsNombre && d.ds2Nombre);   // con 2 deudores solidarios se aprietan los espacios para que quepa en una hoja
     parrafo([['Ciudad ', true], [d.ciudad || '', false], [', Fecha ', true], [fechaNum(d.fecha), false]], {align: 'right', after: T * (dos ? 1.0 : 1.6)});
-    parrafo([['Señor', false]], {after: 0});
+    parrafo([[tipo === 'retoma2' ? 'Señor' : 'Señor(a)', false]], {after: 0});
     parrafo([[`${d.nombre || ''}, cc ${d.cc || ''}`, true]], {after: 0});
-    cDS(parrafo, d);
+    const nds = cDS(parrafo, d);
     parrafo([['Ciudad, ' + (d.ciudadCliente || ''), false]], {after: T * (dos ? 1.0 : 1.8)});
-    parrafo([['ASUNTO: NOTIFICACIÓN DE RETOMA DEL VEHÍCULO - CONTINUACIÓN DE COBRO JURÍDICO POR PAGO PARCIAL DE LA DEUDA', true]], {align: 'justify', after: T * (dos ? 0.9 : 1.4)});
-    parrafo([['INVERSIONES MOTOS Y MOTOCARROS SAS.,', true], [' sociedad legalmente constituida, identificada con el NIT. 900499748-7, le informa que, conforme al contrato de dación en pago suscrito por usted, se procedió a hacer efectiva la dación en pago del siguiente vehículo:', false]], {align: 'justify'});
-    tablaVehiculo();
-    parrafo([[`Es importante mencionar que el valor comercial del vehículo fue aplicado como abono parcial a la deuda, de acuerdo al análisis realizado del vehículo previo a la venta del mismo. Sin embargo, y como se menciona expresamente en la cláusula tercera del contrato, la dación en pago no cubrió la totalidad de la deuda y quedó un saldo pendiente de ${cPesosLetras(d.saldo)} (`, false], [cMil(d.saldo), true], ['), el cual continúa siendo exigible y podrá ser reclamado judicialmente.', false]], {align: 'justify'});
-    parrafo([['Por lo anteriormente expuesto, le solicitamos respetuosamente que se presente en las oficinas donde adquirió la obligación dentro de los tres ', false], ['(03)', true], [' días calendario siguientes a la notificación de esta comunicación, esto con el fin de acordar la forma de pago del saldo restante y así evitar el inicio del proceso jurídico, conforme a las facultades que nos otorga el contrato y la ley.', false]], {align: 'justify'});
-    parrafo([['Agradecemos su atención y disposición para regularizar la obligación.', false]], {after: T * 1.2});
+    parrafo([[`ASUNTO: NOTIFICACIÓN DE RETOMA ${ele ? 'DE ELECTRODOMÉSTICO' : 'DEL VEHÍCULO'} - ${pys ? 'CANCELACIÓN TOTAL DE LA OBLIGACIÓN POR DACIÓN EN PAGO' : 'CONTINUACIÓN DE COBRO JURÍDICO POR PAGO PARCIAL DE LA DEUDA'}`, true]], {align: 'justify', after: T * (dos ? 0.9 : 1.4)});
+    parrafo([['INVERSIONES MOTOS Y MOTOCARROS SAS.,', true], [` sociedad legalmente constituida, identificada con el NIT. 900499748-7, le informa que, conforme al contrato de dación en pago suscrito por usted, se procedió a hacer efectiva la dación en pago del siguiente ${bien}:`, false]], {align: 'justify'});
+    if (ele) tablaArticulo(); else tablaVehiculo();
+    if (pys) {
+      parrafo([[`Es importante mencionar que el valor comercial del ${bien} fue aplicado como abono a la deuda, de acuerdo con el análisis realizado del ${bien} previo a la venta del mismo. De conformidad con la cláusula tercera del contrato, la dación en pago `, false], ['cubrió la totalidad de la deuda', true], [', por lo cual la obligación adquirida con nuestra entidad queda ', false], ['cancelada en su totalidad', true], [' y usted se encuentra ', false], ['a paz y salvo', true], [' por todo concepto relacionado con este crédito.', false]], {align: 'justify'});
+      parrafo([[`En consecuencia, no existe ningún saldo pendiente a su cargo${nds === 1 ? ' ni a cargo de su deudor solidario' : nds > 1 ? ' ni a cargo de sus deudores solidarios' : ''}, y no se iniciará ningún proceso de cobro jurídico. La información de su obligación será actualizada ante las centrales de riesgo como obligación cancelada, en el siguiente reporte mensual. Si requiere el certificado de paz y salvo, puede solicitarlo en las oficinas donde adquirió la obligación o a través de nuestros canales de atención.`, false]], {align: 'justify'});
+      parrafo([['Agradecemos la confianza depositada en nuestra entidad.', false]], {after: T * 1.2});
+    } else {
+      parrafo([[`Es importante mencionar que el valor comercial del ${bien} fue aplicado como abono parcial a la deuda, de acuerdo al análisis realizado del ${bien} previo a la venta del mismo. Sin embargo, y como se menciona expresamente en la cláusula tercera del contrato, la dación en pago no cubrió la totalidad de la deuda y quedó un saldo pendiente de ${cPesosLetras(d.saldo)} (`, false], [cMil(d.saldo), true], ['), el cual continúa siendo exigible y podrá ser reclamado judicialmente.', false]], {align: 'justify'});
+      parrafo([['Por lo anteriormente expuesto, le solicitamos respetuosamente que se presente en las oficinas donde adquirió la obligación dentro de los tres ', false], ['(03)', true], [' días calendario siguientes a la notificación de esta comunicación, esto con el fin de acordar la forma de pago del saldo restante y así evitar el inicio del proceso jurídico, conforme a las facultades que nos otorga el contrato y la ley.', false]], {align: 'justify'});
+      parrafo([['Agradecemos su atención y disposición para regularizar la obligación.', false]], {after: T * 1.2});
+    }
     lugar(T * 5.6 + 1.8 * cm);
     { const fw = 2.0 * cm, fh = fw * firma.height / firma.width; espacio(fh * 0.88); page.drawImage(firma, {x: M.l + 1.9 * cm, y: y - fh * 0.12, width: fw, height: fh}); }
     linea(M.l, M.l + 6.5 * cm, y, false); espacio(2);
