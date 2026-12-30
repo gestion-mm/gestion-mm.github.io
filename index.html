@@ -1362,7 +1362,7 @@ header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;backgroun
 <script type="text/mm-app">
 (() => {
 'use strict';
-const PDVS = ['CAUCASIA','CARGUERO CAUCASIA','TRONCAL','TIERRALTA','PUERTO','AYAPEL','CERETE','CERETE 1','CERETE 2','TARAZA','MAJAGUAL','PLANETA','MONTELIBANO','SINCELEJO','SANTA ANA','LORICA','NECHI'];
+const PDVS = ['CAUCASIA','CARGUERO CAUCASIA','TRONCAL','TIERRALTA','PUERTO','AYAPEL','CERETE','CERETE 1','CERETE 2','TARAZA','MAJAGUAL','PLANETA','MONTELIBANO','SINCELEJO','SANTA ANA','LORICA','NECHI','GUARANDA'];
 const ESTADOS = ['En sala','Recuperada por el cliente','Peritaje','Avalúo','En taller','Para la venta','Vendida','En patios (embargo)','Chatarrizada','Sin definir'];
 const PODER = new Set(['En sala','Peritaje','Avalúo','En taller','Para la venta','En patios (embargo)']);
 // "abonando" is not a separate stage: the moto is still retained (En sala) and the client is paying
@@ -3673,7 +3673,7 @@ const E_PODER = new Set(['En sala', 'Revisión técnica', 'Avalúo', 'Para la ve
 const E_ANTES_VENTA = new Set(['En sala', 'Revisión técnica', 'Avalúo']);
 const eArreglos = r => (r.arreglos || []).reduce((t, a) => t + (+a.valor || 0), 0);
 const E_TIPOS = ['Nevera','Congelador','Televisor','Lavadora','Estufa','Horno','Parlante o equipo de sonido','Ventilador','Aire acondicionado','Celular','Computador','Colchón','Mueble','Pequeño electrodoméstico','Bicicleta','Otro'];
-const E_PDVS = [...new Set([...PDVS, 'ELECTRO PUERTO', 'CASANOVA PUERTO', 'CASANOVA AYAPEL', 'CASANOVA MAJAGUAL', 'CASANOVA MONTELIBANO', 'CASANOVA LA APARTADA', 'PUEBLO NUEVO'])];
+const E_PDVS = [...new Set([...PDVS, 'ELECTRO PUERTO', 'CASANOVA PUERTO', 'CASANOVA AYAPEL', 'CASANOVA MAJAGUAL', 'CASANOVA MONTELIBANO', 'CASANOVA LA APARTADA', 'CASANOVA GUARANDA', 'PUEBLO NUEVO'])];
 const E_TAG_ART = 'Artículo', E_TAG_INV = 'Inventario';
 const eNum = v => +String(v ?? '').replace(/[^\d]/g, '') || 0;
 const eMil = v => v || v === 0 ? (+v).toLocaleString('es-CO') : '';
@@ -4234,17 +4234,23 @@ const C_DIR = {
   'AYAPEL': 'Carrera 6 Nº 11-08, Avenida Bolívar',
   'PUERTO': 'Carrera 9 con Calle 9, La Gran Vía',
 };
+// municipio de cada punto de venta: es lo que sale como "Ciudad" en las cartas (el punto no es una ciudad)
+const C_MUN = {'CASANOVA MONTELIBANO': 'Montelíbano', 'MONTELIBANO': 'Montelíbano', 'CASANOVA AYAPEL': 'Ayapel', 'AYAPEL': 'Ayapel', 'CASANOVA PUERTO': 'Puerto Libertador', 'ELECTRO PUERTO': 'Puerto Libertador', 'PUERTO': 'Puerto Libertador',
+  'CASANOVA LA APARTADA': 'La Apartada', 'PLANETA': 'Planeta Rica', 'CERETE': 'Cereté', 'CERETE 1': 'Cereté', 'CERETE 2': 'Cereté', 'LORICA': 'Lorica', 'MAJAGUAL': 'Majagual', 'CASANOVA MAJAGUAL': 'Majagual',
+  'SINCELEJO': 'Sincelejo', 'TIERRALTA': 'Tierralta', 'PUEBLO NUEVO': 'Pueblo Nuevo', 'CAUCASIA': 'Caucasia', 'CARGUERO CAUCASIA': 'Caucasia', 'TRONCAL': 'Caucasia', 'SANTA ANA': 'Santa Ana',
+  'TARAZA': 'Tarazá', 'NECHI': 'Nechí', 'GUARANDA': 'Guaranda', 'CASANOVA GUARANDA': 'Guaranda'};
+const cMun = p => { const k = nid(p || ''); for (const [n, m] of Object.entries(C_MUN)) if (nid(n) === k) return m; return p || ''; };
 const cDirPunto = p => { const k = nid(p || ''); for (const [n, d] of Object.entries(C_DIR)) if (nid(n) === k) return d; return ''; };
 const C_TDESC = {
   entrega: ['Entrega voluntaria', 'Se le pide al cliente entregar la moto en 5 días hábiles.'],
   visita: ['Constancia de visita', 'Requerimiento de pago y entrega, con el saldo en mora.'],
   retoma1: ['Notificación de retoma', 'Se hace efectiva la dación en pago; 3 días para pagar o abonar.'],
   retoma2: ['Retoma con saldo pendiente', 'La moto no cubrió la deuda: se informa el saldo que queda.'],
-  retoma2p: ['Retoma a paz y salvo', 'La moto cubrió toda la deuda: la obligación queda cancelada.'],
+  retoma2p: ['Retoma de moto a paz y salvo', 'La moto cubrió toda la deuda: la obligación queda cancelada.'],
   eentrega: ['Entrega voluntaria de electrodoméstico', 'Se le pide entregar el artículo en 5 días hábiles.'],
   eretoma: ['Retoma de electrodoméstico', 'Se hace efectiva la dación en pago del artículo.'],
-  eretoma2: ['Retoma con saldo pendiente', 'El artículo no cubrió la deuda: se informa el saldo que queda.'],
-  eretoma2p: ['Retoma a paz y salvo', 'El artículo cubrió toda la deuda: la obligación queda cancelada.'],
+  eretoma2: ['Retoma de electrodoméstico con saldo pendiente', 'El artículo no cubrió la deuda: se informa el saldo que queda.'],
+  eretoma2p: ['Retoma de electrodoméstico a paz y salvo', 'El artículo cubrió toda la deuda: la obligación queda cancelada.'],
 };
 const C_COMUNES = ['nombre', 'cc', 'direccion', 'ciudadCliente', 'dsNombre', 'dsCc', 'ds2Nombre', 'ds2Cc', 'tel', 'almacen'];
 const C_PIE_RETOMA = 'Inversiones Motos y Motocarros SAS NIT 9004997487 Dirección Calle 21 Nº 6-69 Barrio Loma Fresca- Caucasia-Antioquia teléfono: 3208086239 Correo electrónico: carteramym17@gmail.com';
@@ -4871,8 +4877,8 @@ async function cHacerPdf(tipo, d){
   const fechaNum = iso => { if (!iso) return ''; const [y, m, dd] = iso.split('-'); return `${dd}/${m}/${y}`; };
 
   if (tipo === 'retoma1') {
-    parrafo([['Ciudad, ', true], [d.ciudad || '', false], [', Fecha ', true], [fechaNum(d.fecha), false]], {align: 'right', after: T * 1.6});
-    parrafo([['Señor', false]], {after: 0}); parrafo([[d.nombre || '', true]], {after: 0}); cDS(parrafo, d); parrafo([['Ciudad: ', false], [d.ciudadCliente || '', true]], {after: T * 1.8});
+    parrafo([['Ciudad, ', true], [cMun(d.ciudad), false], [', Fecha ', true], [fechaNum(d.fecha), false]], {align: 'right', after: T * 1.6});
+    parrafo([['Señor', false]], {after: 0}); parrafo([[d.nombre || '', true]], {after: 0}); cDS(parrafo, d); parrafo([['Ciudad: ', false], [cMun(d.ciudadCliente), true]], {after: T * 1.8});
     parrafo([['ASUNTO: NOTIFICACIÓN DE RETOMA DEL VEHÍCULO', true]], {after: T * 1.4});
     parrafo([['INVERSIONES MOTOS Y MOTOCARROS S.A.S.,', true], [' sociedad legalmente constituida e identificada con el NIT 900499748, se permite informarle que, en cumplimiento de lo pactado en el contrato de dación en pago y en la correspondiente carta de instrucciones para su diligenciamiento, documentos suscritos por usted, esta empresa procederá de manera inmediata a hacer efectivo el objeto contractual respecto del siguiente vehículo, cuyas características se detallan a continuación:', false]], {align: 'justify'});
     tablaVehiculo();
@@ -4888,8 +4894,8 @@ async function cHacerPdf(tipo, d){
     parrafo([['Kenny Hoyos', true]], {after: 0}); parrafo([['Líder de Cartera', true]], {after: 0}); parrafo([['Inversiones Motos Y Motocarros S.A.S', true]], {after: 0});
     parrafo([['Celular: ', true], [C_CEL, false]], {after: 0}); parrafo([['Correo electrónico: ', true], [C_CORREO, false]], {after: 0});
   } else if (tipo === 'eretoma') {
-    parrafo([['Ciudad, ', true], [d.ciudad || '', false], [', Fecha ', true], [fechaNum(d.fecha), false]], {align: 'right', after: T * 1.6});
-    parrafo([['Señor', false]], {after: 0}); parrafo([[d.nombre || '', true]], {after: 0}); cDS(parrafo, d); parrafo([['Ciudad: ', false], [d.ciudadCliente || '', true]], {after: T * 1.8});
+    parrafo([['Ciudad, ', true], [cMun(d.ciudad), false], [', Fecha ', true], [fechaNum(d.fecha), false]], {align: 'right', after: T * 1.6});
+    parrafo([['Señor', false]], {after: 0}); parrafo([[d.nombre || '', true]], {after: 0}); cDS(parrafo, d); parrafo([['Ciudad: ', false], [cMun(d.ciudadCliente), true]], {after: T * 1.8});
     parrafo([['ASUNTO: NOTIFICACIÓN DE RETOMA DE ELECTRODOMÉSTICO', true]], {after: T * 1.4});
     parrafo([['INVERSIONES MOTOS Y MOTOCARROS S.A.S.,', true], [' sociedad legalmente constituida e identificada con el NIT 900499748, se permite informarle que, en cumplimiento de lo pactado en el contrato de dación en pago y en la correspondiente carta de instrucciones para su diligenciamiento, documentos suscritos por usted, esta empresa procederá de manera inmediata a hacer efectivo el objeto contractual respecto del siguiente artículo, cuyas características se detallan a continuación:', false]], {align: 'justify'});
     tablaArticulo();
@@ -4906,7 +4912,7 @@ async function cHacerPdf(tipo, d){
     parrafo([['Celular: ', true], [C_CEL, false]], {after: 0}); parrafo([['Correo electrónico: ', true], [C_CORREO, false]], {after: 0});
   } else if (tipo === 'eentrega') {
     const nds = [d.dsNombre, d.ds2Nombre].filter(Boolean).length;   // con deudores solidarios se aprietan los espacios para que quepa en una hoja
-    { const [ey, em, ed] = (d.fecha || '').split('-'); const M2 = C_MESES[+em - 1] || ''; parrafo([[`${d.ciudad || ''}, ${ed || ''}/${M2.charAt(0).toUpperCase() + M2.slice(1)}/${ey || ''}`, true]], {align: 'right', after: T * (nds ? 0.9 : 1.6)}); }
+    { const [ey, em, ed] = (d.fecha || '').split('-'); const M2 = C_MESES[+em - 1] || ''; parrafo([[`${cMun(d.ciudad)}, ${ed || ''}/${M2.charAt(0).toUpperCase() + M2.slice(1)}/${ey || ''}`, true]], {align: 'right', after: T * (nds ? 0.9 : 1.6)}); }
     parrafo([['Señor(a)', false]], {after: 0}); parrafo([[d.nombre || '', true]], {after: 0}); cDS(parrafo, d); if (d.direccion) parrafo([[d.direccion, false]], {after: 0}); espacio(T * (nds ? 0.6 : 1.4));
     parrafo([['ASUNTO: NOTIFICACIÓN DE ENTREGA VOLUNTARIA DE ELECTRODOMÉSTICOS', true]], {after: T * (nds ? 0.7 : 1.2)});
     parrafo([['CASANOVA.,', true], [' sociedad legalmente constituida, identificada con el NIT. 900499748-7, le informa que, teniendo en cuenta el incumplimiento reiterado en su obligación con nuestra empresa, se le solicita la entrega voluntaria del electrodoméstico dentro de los próximos cinco (05) días hábiles desde el recibido de esta notificación, en atención al gravamen prendario constituido sobre el artículo de las siguientes características:', false]], {align: 'justify'});
@@ -4921,11 +4927,11 @@ async function cHacerPdf(tipo, d){
   } else if (C_R2.has(tipo)) {
     const ele = C_ELE.has(tipo), pys = tipo.endsWith('p'), bien = ele ? 'artículo' : 'vehículo';
     const dos = !!(d.dsNombre && d.ds2Nombre);   // con 2 deudores solidarios se aprietan los espacios para que quepa en una hoja
-    parrafo([['Ciudad ', true], [d.ciudad || '', false], [', Fecha ', true], [fechaNum(d.fecha), false]], {align: 'right', after: T * (dos ? 1.0 : 1.6)});
+    parrafo([['Ciudad ', true], [cMun(d.ciudad), false], [', Fecha ', true], [fechaNum(d.fecha), false]], {align: 'right', after: T * (dos ? 1.0 : 1.6)});
     parrafo([[tipo === 'retoma2' ? 'Señor' : 'Señor(a)', false]], {after: 0});
     parrafo([[`${d.nombre || ''}, cc ${d.cc || ''}`, true]], {after: 0});
     const nds = cDS(parrafo, d);
-    parrafo([['Ciudad, ' + (d.ciudadCliente || ''), false]], {after: T * (dos ? 1.0 : 1.8)});
+    parrafo([['Ciudad, ' + (cMun(d.ciudadCliente)), false]], {after: T * (dos ? 1.0 : 1.8)});
     parrafo([[`ASUNTO: NOTIFICACIÓN DE RETOMA ${ele ? 'DE ELECTRODOMÉSTICO' : 'DEL VEHÍCULO'} - ${pys ? 'CANCELACIÓN TOTAL DE LA OBLIGACIÓN POR DACIÓN EN PAGO' : 'CONTINUACIÓN DE COBRO JURÍDICO POR PAGO PARCIAL DE LA DEUDA'}`, true]], {align: 'justify', after: T * (dos ? 0.9 : 1.4)});
     parrafo([['INVERSIONES MOTOS Y MOTOCARROS SAS.,', true], [` sociedad legalmente constituida, identificada con el NIT. 900499748-7, le informa que, conforme al contrato de dación en pago suscrito por usted, se procedió a hacer efectiva la dación en pago del siguiente ${bien}:`, false]], {align: 'justify'});
     if (ele) tablaArticulo(); else tablaVehiculo();
@@ -4944,8 +4950,8 @@ async function cHacerPdf(tipo, d){
     parrafo([['Kenny Hoyos', true]], {after: 0}); parrafo([['Líder de Cartera', true]], {after: 0}); parrafo([['INVERSIONES MOTOS Y MOTOCARROS SAS. · NIT 900499748-7', false]], {after: 0});
     parrafo([['Celular: ', true], [C_CEL, false], ['   Correo electrónico: ', true], [C_CORREO, false]], {after: 0});
   } else if (tipo === 'entrega') {
-    parrafo([['Ciudad ', true], [d.ciudad || '', false], [', Fecha ', true], [cFechaLarga(d.fecha), false]], {align: 'right', after: T * 1.6});
-    parrafo([['Señor(a)', false]], {after: 0}); parrafo([[d.nombre || '', true]], {after: 0}); cDS(parrafo, d); parrafo([['Ciudad ' + (d.ciudadCliente || ''), false]], {after: T * 2});
+    parrafo([['Ciudad ', true], [cMun(d.ciudad), false], [', Fecha ', true], [cFechaLarga(d.fecha), false]], {align: 'right', after: T * 1.6});
+    parrafo([['Señor(a)', false]], {after: 0}); parrafo([[d.nombre || '', true]], {after: 0}); cDS(parrafo, d); parrafo([['Ciudad ' + (cMun(d.ciudadCliente)), false]], {after: T * 2});
     parrafo([['ASUNTO: NOTIFICACIÓN DE ENTREGA VOLUNTARIA DEL VEHÍCULO', true]], {after: T * 1.6});
     parrafo([['INVERSIONES MOTOS Y MOTOCARROS SAS.,', true], [' sociedad legalmente constituida, identificada con el NIT. 900499748-7, le informa que, teniendo en cuenta el incumplimiento reiterado en su obligación con nuestra empresa, se le solicita la entrega voluntaria del vehículo dentro de los próximos cinco (05) días hábiles desde el recibido de esta notificación, en atención al gravamen prendario constituido sobre el vehículo de las siguientes características:', false]], {align: 'justify'});
     tablaVehiculo();
@@ -4959,7 +4965,7 @@ async function cHacerPdf(tipo, d){
     parrafo([['Kenny Hoyos', true]], {after: 0}); parrafo([['Líder de Cartera', true]], {after: 0}); parrafo([[C_EMPRESA + ' · NIT ' + C_NIT, false]], {after: 0}); parrafo([['Celular: ' + C_CEL, false]], {after: 0}); parrafo([['Correo electrónico: ' + C_CORREO, false]], {after: 0});
   } else {
     // la fecha y la hora de la visita las escribe el gestor a mano en la carta impresa
-    parrafo([[`${d.ciudad || ''}, ________ de ____________________ de 20______`, false], ['     Hora: ', false], ['______________', false]], {after: T * 0.8});
+    parrafo([[`${cMun(d.ciudad)}, ________ de ____________________ de 20______`, false], ['     Hora: ', false], ['______________', false]], {after: T * 0.8});
     parrafo([['Señor(a)', false]], {after: 0});
     parrafo([[`${d.nombre || ''} – C.C. ${d.cc || ''}`, true]], {after: 0});
     cDS(parrafo, d, 'Deudor solidario: ', ' – C.C. ');
