@@ -7463,6 +7463,7 @@ async function traerHistorico(){
   TRAYENDO_H = false; render();
 }
 // carteras que Kenny saca de la comparación de meses (se recuerda en este navegador)
+let CSEL = (() => { try { return JSON.parse(localStorage.getItem('mm_crec_meses') || 'null'); } catch (e) { return null; } })(), CREL = 'tot';
 let COUT = (() => { try { return new Set(JSON.parse(localStorage.getItem('mm_comp_out') || '[]')); } catch (e) { return new Set(); } })();
 function vGrafEd(){
   const G = window.GRAF; if (!G) return '';
@@ -7499,8 +7500,34 @@ function vGrafEd(){
   const pocos = todos.length < 13 && DB && (PLC.motos || PLC.electro);
   if (!GA || !MESD[GA]) GA = fin; if (!GB || !MESD[GB]) GB = todos[todos.indexOf(GA) - 1] || todos[0];
   const Sc = (k, l) => MESD[k] && MESD[k][l] ? (() => { const v = Object.entries(MESD[k][l]).filter(([c]) => !COUT.has(l + '|' + c)).map(([, x]) => x); return v.length ? suma(v) : null; })() : null;
-  const codsComp = l => [...new Set([...Object.keys((MESD[GA] || {})[l] || {}), ...Object.keys((MESD[GB] || {})[l] || {})])].sort((x, y) => nomCartera(l, x).localeCompare(nomCartera(l, y)));
+  const codsDe = (ms, l) => [...new Set(ms.flatMap(k => Object.keys((MESD[k] || {})[l] || {})))].sort((x, y) => nomCartera(l, x).localeCompare(nomCartera(l, y)));
+  const codsComp = l => codsDe([GA, GB], l);
   const nOut = Object.keys(LINEAS).reduce((n, l) => n + codsComp(l).filter(c => COUT.has(l + '|' + c)).length, 0);
+  const boxCarteras = (ms, lins) => { const n = lins.reduce((t, l) => t + codsDe(ms, l).filter(c => COUT.has(l + '|' + c)).length, 0);
+    return `<details ${n ? 'open' : ''}><summary style="cursor:pointer"><b>Carteras que entran en la cuenta</b> <span class="small muted">${n ? `(quitó ${n})` : '(están todas; toque para quitar las que no quiere contar)'}</span></summary>
+      <div style="display:grid;gap:8px;margin-top:8px">${lins.map(l => `<div><div class="small" style="font-weight:700;color:${l === 'electro' ? 'var(--red)' : 'var(--accent)'}">${LINEAS[l]}</div><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${codsDe(ms, l).map(c => `<label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-cout="${esc(l + '|' + c)}" ${COUT.has(l + '|' + c) ? '' : 'checked'}> ${esc(nomCartera(l, c))}</label>`).join('')}</div></div>`).join('')}
+      ${n ? '<button type="button" class="btn small ed-cout-todas" style="justify-self:start">Volver a contar todas</button>' : ''}</div></details>`; };
+  // ---- crecimiento de la cartera total en los meses que Kenny escoja ----
+  const linC = CREL === 'motos' || CREL === 'electro' ? [CREL] : Object.keys(LINEAS);
+  const totDe = k => { const v = linC.map(l => Sc(k, l)).filter(Boolean); return v.length ? tot(suma(v)) : null; };
+  const selC = (() => { const x = (CSEL || []).filter(k => MESD[k]); if (x.length) return [...new Set(x)].sort();
+    return [...new Set([G.sumar(fin, -12), G.sumar(fin, -2), G.sumar(fin, -1), fin])].filter(k => MESD[k]).sort(); })();
+  const pctC = (a, b) => a != null && b ? (a - b) / b * 100 : null;
+  const fP = v => v == null ? '—' : (v >= 0 ? '+' : '−') + Math.abs(v).toLocaleString('es-CO', {maximumFractionDigits: 2}) + ' %';
+  const colsC = selC.map((k, i) => { const v = totDe(k), pv = i ? totDe(selC[i - 1]) : null, pc2 = pctC(v, pv);
+    return {segs: v ? [{v, cls: CREL === 'electro' ? 'e3' : 's3'}] : [], valor: v ? G.M(v) + (pc2 != null ? ` (${fP(pc2).replace(' %', '%')})` : '') : '', titulo: `${etqMes(k)}: ${money(v)}${pc2 != null ? ` · ${fP(pc2)} frente a ${etqMes(selC[i - 1])}` : ''}`}; });
+  const anios = [...new Set(todos.map(k => k.slice(0, 4)))];
+  const crecPanel = `<div class="panel" style="display:grid;gap:10px"><h3 style="margin:0">Crecimiento de la cartera</h3>
+    <p class="small muted" style="margin:0">Total de la cartera al corte de cada mes que marque. El porcentaje de cada barra es frente a la barra anterior.</p>
+    <div class="seg" role="tablist" aria-label="Qué cartera">${[['tot', 'Motos + Electro'], ['motos', 'Motos'], ['electro', 'Electro']].map(([k, n]) => `<button role="tab" aria-selected="${(CREL || 'tot') === k}" data-crel="${k}">${n}</button>`).join('')}</div>
+    <details><summary style="cursor:pointer"><b>Meses que quiere ver</b> <span class="small muted">(${selC.length} marcados: ${selC.map(etqMes).join(', ')})</span></summary>
+      <div style="display:grid;gap:6px;margin-top:8px">${anios.map(y => `<div style="display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center"><b class="small" style="min-width:40px">${y}</b>${todos.filter(k => k.startsWith(y)).map(k => `<label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-cmes="${k}" ${selC.includes(k) ? 'checked' : ''}> ${MESES[+k.slice(5) - 1].slice(0, 3)}${corteParcial(k) ? '*' : ''}</label>`).join('')}</div>`).join('')}
+      <span class="small muted">* corte parcial (antes de cerrar el mes)</span></div></details>
+    ${boxCarteras(selC, linC)}
+    ${selC.length ? G.barras({labels: selC.map(G.etq), cols: colsC, fmt: G.M, H: 300, aria: 'Crecimiento de la cartera'}) : '<p class="small muted">Marque al menos un mes.</p>'}
+    ${selC.length > 1 ? `<div class="tbl-wrap"><table class="rec-tab"><thead><tr><th>Mes</th><th class="num">Cartera</th><th class="num">Frente al anterior</th><th class="num">Frente a ${etqMes(selC[0])}</th></tr></thead><tbody>
+      ${selC.map((k, i) => { const v = totDe(k); return `<tr><td>${etqMes(k)}</td><td class="num">${money(v)}</td><td class="num">${i ? `<span class="${v >= totDe(selC[i - 1]) ? 'okc' : 'rojo'}">${fP(pctC(v, totDe(selC[i - 1])))}</span>` : '—'}</td><td class="num">${i ? `<b class="${v >= totDe(selC[0]) ? 'okc' : 'rojo'}">${fP(pctC(v, totDe(selC[0])))}</b>` : '—'}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
+  </div>`;
   const comp = (() => { const filas = [['Cartera', s => tot(s)], ['X vencer', s => s.xv], ['1 a 30 días', s => s.d30], ['31 a 60 días', s => s.d60], ['61 a 90 días', s => s.d90], ['Más de 90 días', s => s.m90], ['Total atrasado', s => atr(s)], ['% atrasado', s => pc(atr(s), tot(s))]];
     const crece = (a, b) => a && b && tot(b) ? `<tr style="font-weight:700"><td>Creció la cartera</td><td></td><td></td><td class="num"><span class="${tot(a) >= tot(b) ? 'okc' : 'rojo'}">${tot(a) >= tot(b) ? '+' : '−'}${Math.abs((tot(a) - tot(b)) / tot(b) * 100).toLocaleString('es-CO', {maximumFractionDigits: 2})} %</span></td></tr>` : '';
     const LS = [...Object.keys(LINEAS).map(l => [l, LINEAS[l], Sc(GA, l), Sc(GB, l)]), ['tot', 'Motos + Electro (total)', (() => { const v = Object.keys(LINEAS).map(l => Sc(GA, l)).filter(Boolean); return v.length ? suma(v) : null; })(), (() => { const v = Object.keys(LINEAS).map(l => Sc(GB, l)).filter(Boolean); return v.length ? suma(v) : null; })()]];
@@ -7515,6 +7542,7 @@ function vGrafEd(){
       <div class="field" style="margin:0"><label for="ed-g-desde">Gráficas desde</label><select id="ed-g-desde">${opts(DES, todos.filter(k => k <= fin))}</select></div>
       <div class="field" style="margin:0"><label for="ed-g-hasta">hasta</label><select id="ed-g-hasta">${opts(fin, todos)}</select></div>
       <span class="small muted">${ks.length} meses</span></div>
+    ${crecPanel}
     <div class="gcards">${Object.keys(LINEAS).map(card).join('')}</div>
     <div class="panel" style="display:grid;gap:8px"><h3 style="margin:0">% de cartera atrasada · ${G.etq(ks[0])} a ${G.etq(fin)}</h3>
       <p class="small muted" style="margin:0">Total atrasado (de 1 día en adelante) dividido por el total de la cartera, al corte de cada mes.</p>
@@ -7529,9 +7557,7 @@ function vGrafEd(){
       <div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end">
         <div class="field" style="margin:0"><label for="ed-g-a">Mes</label><select id="ed-g-a">${opts(GA, todos)}</select></div>
         <div class="field" style="margin:0"><label for="ed-g-b">frente a</label><select id="ed-g-b">${opts(GB, todos)}</select></div></div>
-      <details ${nOut ? 'open' : ''}><summary style="cursor:pointer"><b>Carteras que entran en la cuenta</b> <span class="small muted">${nOut ? `(quitó ${nOut})` : '(están todas; toque para quitar las que no quiere contar)'}</span></summary>
-        <div style="display:grid;gap:8px;margin-top:8px">${Object.keys(LINEAS).map(l => `<div><div class="small" style="font-weight:700;color:${l === 'electro' ? 'var(--red)' : 'var(--accent)'}">${LINEAS[l]}</div><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${codsComp(l).map(c => `<label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-cout="${esc(l + '|' + c)}" ${COUT.has(l + '|' + c) ? '' : 'checked'}> ${esc(nomCartera(l, c))}</label>`).join('')}</div></div>`).join('')}
-        ${nOut ? '<button type="button" class="btn small" id="ed-cout-todas" style="justify-self:start">Volver a contar todas</button>' : ''}</div></details>
+      ${boxCarteras([GA, GB], Object.keys(LINEAS))}
       <div class="tbl-wrap"><table class="rec-tab"><thead><tr><th></th><th class="num">${etqMes(GA)}</th><th class="num">${etqMes(GB)}</th><th class="num">Diferencia</th></tr></thead><tbody>${comp}</tbody></table></div>
       ${nOut ? `<p class="small" style="margin:0"><b>Sin contar ${nOut} cartera${nOut === 1 ? '' : 's'}</b> que usted quitó.</p>` : ''}
       <p class="small muted" style="margin:0">En la mora, la diferencia en verde es que bajó (bien) y en rojo que subió.</p></div>
@@ -7829,7 +7855,10 @@ function bind(){
   root.querySelectorAll('[data-glin]').forEach(b => b.onclick = () => { GLIN = b.dataset.glin; render(); });
   const guardaCout = () => { try { localStorage.setItem('mm_comp_out', JSON.stringify([...COUT])); } catch (e) {} render(); };
   document.querySelectorAll('[data-cout]').forEach(ch => ch.onchange = () => { if (ch.checked) COUT.delete(ch.dataset.cout); else COUT.add(ch.dataset.cout); guardaCout(); });
-  { const b = q('#ed-cout-todas'); if (b) b.onclick = () => { COUT = new Set(); guardaCout(); }; }
+  document.querySelectorAll('.ed-cout-todas').forEach(b => b.onclick = () => { COUT = new Set(); guardaCout(); });
+  document.querySelectorAll('[data-crel]').forEach(b => b.onclick = () => { CREL = b.dataset.crel; render(); });
+  document.querySelectorAll('[data-cmes]').forEach(ch => ch.onchange = () => { const sel = new Set([...document.querySelectorAll('[data-cmes]')].filter(x => x.checked).map(x => x.dataset.cmes)); CSEL = [...sel].sort();
+    try { localStorage.setItem('mm_crec_meses', JSON.stringify(CSEL)); } catch (e) {} const abierto = true; render(); if (abierto) { const d = [...document.querySelectorAll('details')].find(x => x.textContent.includes('Meses que quiere ver')); if (d) d.open = true; } });
   [['#ed-g-desde', v => { GDESDE = v; }], ['#ed-g-hasta', v => { GHASTA = v; }], ['#ed-g-a', v => { GA = v; }], ['#ed-g-b', v => { GB = v; }]].forEach(([id, f]) => { const e = q(id); if (e) e.onchange = () => { f(e.value); render(); }; });
   const th = q('#ed-traer-h'); if (th) th.onclick = traerHistorico;
   const sm = q('#ed-mes'); if (sm) sm.onchange = () => { SEL = sm.value; render(); };
