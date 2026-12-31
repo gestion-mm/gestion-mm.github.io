@@ -7462,6 +7462,8 @@ async function traerHistorico(){
   } catch (e) { console.error(e); toast('No pude leer sus Excel de cartera. Revise "Mis plantillas de Excel".'); }
   TRAYENDO_H = false; render();
 }
+// carteras que Kenny saca de la comparación de meses (se recuerda en este navegador)
+let COUT = (() => { try { return new Set(JSON.parse(localStorage.getItem('mm_comp_out') || '[]')); } catch (e) { return new Set(); } })();
 function vGrafEd(){
   const G = window.GRAF; if (!G) return '';
   const todos = meses(), ult = todos[todos.length - 1];
@@ -7496,12 +7498,17 @@ function vGrafEd(){
   const opts = (sel, lista) => lista.map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${etqMes(k)}${corteParcial(k) ? ' (corte parcial)' : ''}</option>`).join('');
   const pocos = todos.length < 13 && DB && (PLC.motos || PLC.electro);
   if (!GA || !MESD[GA]) GA = fin; if (!GB || !MESD[GB]) GB = todos[todos.indexOf(GA) - 1] || todos[0];
+  const Sc = (k, l) => MESD[k] && MESD[k][l] ? (() => { const v = Object.entries(MESD[k][l]).filter(([c]) => !COUT.has(l + '|' + c)).map(([, x]) => x); return v.length ? suma(v) : null; })() : null;
+  const codsComp = l => [...new Set([...Object.keys((MESD[GA] || {})[l] || {}), ...Object.keys((MESD[GB] || {})[l] || {})])].sort((x, y) => nomCartera(l, x).localeCompare(nomCartera(l, y)));
+  const nOut = Object.keys(LINEAS).reduce((n, l) => n + codsComp(l).filter(c => COUT.has(l + '|' + c)).length, 0);
   const comp = (() => { const filas = [['Cartera', s => tot(s)], ['X vencer', s => s.xv], ['1 a 30 días', s => s.d30], ['31 a 60 días', s => s.d60], ['61 a 90 días', s => s.d90], ['Más de 90 días', s => s.m90], ['Total atrasado', s => atr(s)], ['% atrasado', s => pc(atr(s), tot(s))]];
-    return Object.keys(LINEAS).map(l => { const a = S(GA, l), b = S(GB, l); if (!a && !b) return '';
-      return `<tr><td colspan="4" style="background:var(--surface-2)"><b style="color:${l === 'electro' ? 'var(--red)' : 'var(--accent)'}">${LINEAS[l]}</b></td></tr>` + filas.map(([n, f], i) => { const va = a ? f(a) : null, vb = b ? f(b) : null, dif = va != null && vb != null ? va - vb : null, esP = i === 7, mora = i >= 2;
+    const crece = (a, b) => a && b && tot(b) ? `<tr style="font-weight:700"><td>Creció la cartera</td><td></td><td></td><td class="num"><span class="${tot(a) >= tot(b) ? 'okc' : 'rojo'}">${tot(a) >= tot(b) ? '+' : '−'}${Math.abs((tot(a) - tot(b)) / tot(b) * 100).toLocaleString('es-CO', {maximumFractionDigits: 2})} %</span></td></tr>` : '';
+    const LS = [...Object.keys(LINEAS).map(l => [l, LINEAS[l], Sc(GA, l), Sc(GB, l)]), ['tot', 'Motos + Electro (total)', (() => { const v = Object.keys(LINEAS).map(l => Sc(GA, l)).filter(Boolean); return v.length ? suma(v) : null; })(), (() => { const v = Object.keys(LINEAS).map(l => Sc(GB, l)).filter(Boolean); return v.length ? suma(v) : null; })()]];
+    return LS.map(([l, nomL, a, b]) => { if (!a && !b) return '';
+      return `<tr><td colspan="4" style="background:var(--surface-2)"><b style="color:${l === 'electro' ? 'var(--red)' : l === 'tot' ? 'inherit' : 'var(--accent)'}">${nomL}</b></td></tr>` + filas.map(([n, f], i) => { const va = a ? f(a) : null, vb = b ? f(b) : null, dif = va != null && vb != null ? va - vb : null, esP = i === 7, mora = i >= 2;
         const cls = dif == null || Math.abs(dif) < (esP ? 0.005 : 1) ? 'muted' : mora ? (dif > 0 ? 'rojo' : 'okc') : '';
         const fx = v => v == null ? '—' : esP ? fpor(v, 2) : money(v);
-        return `<tr${i === 6 || i === 7 ? ' style="font-weight:700"' : ''}><td>${n}</td><td class="num">${fx(va)}</td><td class="num">${fx(vb)}</td><td class="num"><span class="${cls}">${dif == null ? '—' : (dif > 0 ? '+' : dif < 0 ? '−' : '') + (esP ? Math.abs(dif).toLocaleString('es-CO', {maximumFractionDigits: 2}) + ' pts' : money(Math.abs(dif)))}</span></td></tr>`; }).join(''); }).join(''); })();
+        return `<tr${i === 6 || i === 7 ? ' style="font-weight:700"' : ''}><td>${n}</td><td class="num">${fx(va)}</td><td class="num">${fx(vb)}</td><td class="num"><span class="${cls}">${dif == null ? '—' : (dif > 0 ? '+' : dif < 0 ? '−' : '') + (esP ? Math.abs(dif).toLocaleString('es-CO', {maximumFractionDigits: 2}) + ' pts' : money(Math.abs(dif)))}</span></td></tr>`; }).join('') + crece(a, b); }).join(''); })();
   return `<div style="margin-top:12px;display:grid;gap:14px">
     ${pocos ? `<div class="banner" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"><span>La aplicación solo tiene ${todos.length} ${todos.length === 1 ? 'mes' : 'meses'} de cartera guardados. Sus meses anteriores están en sus Excel de cartera; tráigalos para ver los 3 años.</span><button type="button" class="btn primary" id="ed-traer-h" ${TRAYENDO_H ? 'disabled' : ''}>${TRAYENDO_H ? 'Trayendo…' : 'Traer mi histórico de los Excel'}</button></div>` : ''}
     <div class="panel" style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end">
@@ -7522,7 +7529,11 @@ function vGrafEd(){
       <div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end">
         <div class="field" style="margin:0"><label for="ed-g-a">Mes</label><select id="ed-g-a">${opts(GA, todos)}</select></div>
         <div class="field" style="margin:0"><label for="ed-g-b">frente a</label><select id="ed-g-b">${opts(GB, todos)}</select></div></div>
+      <details ${nOut ? 'open' : ''}><summary style="cursor:pointer"><b>Carteras que entran en la cuenta</b> <span class="small muted">${nOut ? `(quitó ${nOut})` : '(están todas; toque para quitar las que no quiere contar)'}</span></summary>
+        <div style="display:grid;gap:8px;margin-top:8px">${Object.keys(LINEAS).map(l => `<div><div class="small" style="font-weight:700;color:${l === 'electro' ? 'var(--red)' : 'var(--accent)'}">${LINEAS[l]}</div><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${codsComp(l).map(c => `<label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-cout="${esc(l + '|' + c)}" ${COUT.has(l + '|' + c) ? '' : 'checked'}> ${esc(nomCartera(l, c))}</label>`).join('')}</div></div>`).join('')}
+        ${nOut ? '<button type="button" class="btn small" id="ed-cout-todas" style="justify-self:start">Volver a contar todas</button>' : ''}</div></details>
       <div class="tbl-wrap"><table class="rec-tab"><thead><tr><th></th><th class="num">${etqMes(GA)}</th><th class="num">${etqMes(GB)}</th><th class="num">Diferencia</th></tr></thead><tbody>${comp}</tbody></table></div>
+      ${nOut ? `<p class="small" style="margin:0"><b>Sin contar ${nOut} cartera${nOut === 1 ? '' : 's'}</b> que usted quitó.</p>` : ''}
       <p class="small muted" style="margin:0">En la mora, la diferencia en verde es que bajó (bien) y en rojo que subió.</p></div>
     <div class="tbl-wrap"><table class="rec-tab"><thead><tr><th>Mes</th><th class="num">Cartera motos</th><th class="num">Atrasado motos</th><th class="num">%</th><th class="num">Cartera electro</th><th class="num">Atrasado electro</th><th class="num">%</th></tr></thead><tbody>${tb}</tbody></table></div>
   </div>`;
@@ -7816,6 +7827,9 @@ function bind(){
   const root = q('#edad-main');
   root.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => { VISTA = b.dataset.ev; render(); });
   root.querySelectorAll('[data-glin]').forEach(b => b.onclick = () => { GLIN = b.dataset.glin; render(); });
+  const guardaCout = () => { try { localStorage.setItem('mm_comp_out', JSON.stringify([...COUT])); } catch (e) {} render(); };
+  document.querySelectorAll('[data-cout]').forEach(ch => ch.onchange = () => { if (ch.checked) COUT.delete(ch.dataset.cout); else COUT.add(ch.dataset.cout); guardaCout(); });
+  { const b = q('#ed-cout-todas'); if (b) b.onclick = () => { COUT = new Set(); guardaCout(); }; }
   [['#ed-g-desde', v => { GDESDE = v; }], ['#ed-g-hasta', v => { GHASTA = v; }], ['#ed-g-a', v => { GA = v; }], ['#ed-g-b', v => { GB = v; }]].forEach(([id, f]) => { const e = q(id); if (e) e.onchange = () => { f(e.value); render(); }; });
   const th = q('#ed-traer-h'); if (th) th.onclick = traerHistorico;
   const sm = q('#ed-mes'); if (sm) sm.onchange = () => { SEL = sm.value; render(); };
