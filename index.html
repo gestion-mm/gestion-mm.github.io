@@ -6597,8 +6597,8 @@ function vReporte(){
         <select id="rec-m" aria-label="Mes">${MESES.map((n, i) => `<option value="${i + 1}" ${i + 1 === m ? 'selected' : ''}>${n}</option>`).join('')}</select>
         <button type="button" class="btn primary" id="rec-graf">Gráficas</button></div>
     </div>
-    ${DB ? `<div class="rec-acc"><label class="btn primary" for="rec-f-rec">Subir recaudo del sistema</label><input type="file" id="rec-f-rec" accept=".xlsx,.xls,.csv" hidden>
-      <label class="btn" for="rec-f-cart">Subir cartera por edades</label><input type="file" id="rec-f-cart" accept=".xlsx,.xls,.csv" hidden>
+    ${DB ? `<div class="rec-acc"><label class="btn primary" for="rec-f-rec" title="También puede arrastrar el archivo desde Descargas y soltarlo aquí">Subir recaudo del sistema</label><input type="file" id="rec-f-rec" accept=".xlsx,.xls,.csv" hidden>
+      <label class="btn" for="rec-f-cart">Subir cartera por edades</label><input type="file" id="rec-f-cart" accept=".xlsx,.xls,.csv" hidden><span class="small muted" style="align-self:center">o arrastre el archivo desde Descargas y suéltelo aquí</span>
       ${DL ? `<button class="btn" id="rec-xls">Descargar Excel</button><button class="btn primary" id="rec-xls2">Descargar mis Excel (Motos y Electro)</button>` : ''}</div><div id="rec-avisos"></div>` : '<div class="banner">Abre la aplicación desde claude.ai para subir y guardar el recaudo.</div>'}
     ${CARGA ? vCarga() : ''}
     <div class="tiles" style="margin-top:14px">
@@ -7374,6 +7374,31 @@ function prepararSistema(c){
 }
 
 /* ---------- pantalla ---------- */
+// ---- arrastrar y soltar el informe (desde Descargas del navegador o una carpeta) directo en Informes ----
+(() => {
+  if (window.__mmDrop) return; window.__mmDrop = true;
+  const vis = sel => { const e = document.querySelector(sel); return !!(e && e.offsetParent !== null); };
+  const tieneArchivos = ev => [...((ev.dataTransfer || {}).types || [])].includes('Files');
+  let capa = null, cont = 0;
+  const mostrar = on => { if (on && !capa) { capa = document.createElement('div'); capa.setAttribute('role', 'status');
+      capa.style.cssText = 'position:fixed;inset:12px;z-index:9999;border:4px dashed #1d4ed8;border-radius:18px;background:rgba(219,234,254,.92);display:flex;align-items:center;justify-content:center;text-align:center;font:700 22px system-ui;color:#1e3a8a;pointer-events:none;padding:20px';
+      document.body.appendChild(capa); }
+    if (capa) { capa.style.display = on ? 'flex' : 'none'; if (on) capa.innerHTML = vis('#edad-main') ? 'Suelte aquí el informe de edades<br><span style="font-size:15px;font-weight:500">(o sus Excel de INFORME CARTERA)</span>' : vis('#rec-main') ? 'Suelte aquí el informe de recaudo o de cartera<br><span style="font-size:15px;font-weight:500">(o su Excel de RECAUDOS)</span>' : 'Para subir un informe, primero entre a <b>&nbsp;Informes&nbsp;</b>'; } };
+  // a cuál botón de subir va el archivo, según la pestaña abierta y el nombre del archivo
+  const destino = nom => { const n = String(nom || '').toUpperCase();
+    if (vis('#edad-main')) return /INFORME\s*CARTERA/.test(n) ? 'ed-f-hist' : 'ed-f-sis';
+    if (vis('#rec-main')) return /EDADES|CARTERA_EDADES/.test(n) ? 'rec-f-cart' : /^RECAUDOS?\s+(MOTOS|ELECTRO)/.test(n) ? 'rec-f-hist' : 'rec-f-rec';
+    return null; };
+  document.addEventListener('dragenter', ev => { if (!tieneArchivos(ev)) return; ev.preventDefault(); cont++; mostrar(true); });
+  document.addEventListener('dragover', ev => { if (!tieneArchivos(ev)) return; ev.preventDefault(); ev.dataTransfer.dropEffect = destino('') ? 'copy' : 'none'; });
+  document.addEventListener('dragleave', ev => { if (!tieneArchivos(ev)) return; if (--cont <= 0) { cont = 0; mostrar(false); } });
+  document.addEventListener('drop', ev => { if (!tieneArchivos(ev)) return; ev.preventDefault(); cont = 0; mostrar(false);   // nunca dejar que el navegador abra el archivo y saque a la persona de la aplicación
+    const fs = [...ev.dataTransfer.files].filter(f => /\.(xlsx|xls|csv)$/i.test(f.name));
+    if (!fs.length) { toast('Ese archivo no es un Excel (.xlsx, .xls o .csv).'); return; }
+    const id = destino(fs[0].name); if (!id) { toast('Para subir un informe, entre primero a Informes y abra Recaudo o Cartera por edades.'); return; }
+    const inp = document.getElementById(id); if (!inp) { toast('Todavía está cargando; espere un momento y vuelva a soltar el archivo.'); return; }
+    const dt = new DataTransfer(); (inp.multiple ? fs : fs.slice(0, 1)).forEach(f => dt.items.add(f)); inp.files = dt.files; inp.dispatchEvent(new Event('change', {bubbles: true})); });
+})();
 function vCuentas(){
   const todas = [...new Set([...Object.keys(CUENTAS), ...Object.keys(CFG.cuentas || {}), ...Object.keys(C_FIJAS)])].sort();
   const nomCu = cu => (CFG.nomCuenta || {})[cu] || '';
@@ -7858,7 +7883,7 @@ function render(){
   root.innerHTML = `<div class="rec-top"><div><h2>Cartera por edades</h2><p class="sub">Su informe mensual de cartera de Motos y Electro por punto, con la diferencia frente al cierre contable. Solo usted lo ve.</p></div>
       <div class="rec-ctrl"><div class="seg" role="tablist" aria-label="Vista">${[['motos', 'Motos'], ['electro', 'Electro'], ['total', 'Total y diferencia'], ['com', 'Comisiones'], ['metas', 'Metas Electro'], ['graf', 'Gráficas']].map(([k, n]) => `<button role="tab" aria-selected="${k === VISTA}" data-ev="${k}">${n}</button>`).join('')}</div>
       ${ks.length ? `<select id="ed-mes" aria-label="Mes">${ks.slice().reverse().map(k => `<option value="${k}" ${k === SEL ? 'selected' : ''}>${etqMes(k)}</option>`).join('')}</select>` : ''}</div></div>
-    ${DB ? `<div class="rec-acc"><label class="btn primary" for="ed-f-sis">Subir informe de edades del sistema</label><input type="file" id="ed-f-sis" accept=".xlsx,.xls,.csv" hidden>
+    ${DB ? `<div class="rec-acc"><label class="btn primary" for="ed-f-sis" title="También puede arrastrar el archivo desde Descargas y soltarlo aquí">Subir informe de edades del sistema</label><input type="file" id="ed-f-sis" accept=".xlsx,.xls,.csv" hidden><span class="small muted" style="align-self:center">o arrastre el archivo desde Descargas y suéltelo aquí</span>
       ${d && (PLC.motos || PLC.electro) ? (() => { if (!HASTA_D || !MESD[HASTA_D]) HASTA_D = ks.slice().reverse().find(k => !corteParcial(k)) || ks[ks.length - 1];
         return `<span style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"><button class="btn primary" id="ed-mios">Descargar mis Excel</button><label for="ed-hasta" class="small">hasta</label><select id="ed-hasta" aria-label="Descargar hasta el mes">${ks.slice().reverse().slice(0, 18).map(k => `<option value="${k}" ${k === HASTA_D ? 'selected' : ''}>${etqMes(k)}${corteParcial(k) ? ' (corte parcial)' : ''}</option>`).join('')}</select></span>`; })() : ''}${d ? `<button class="btn" id="ed-xls">${PLC.motos || PLC.electro ? 'Excel resumen' : 'Descargar Excel'}</button>` : ''}
       <label class="btn" for="ed-f-hist">${ks.length ? 'Importar mis Excel de cartera' : 'Importar mis Excel de cartera (histórico)'}</label><input type="file" id="ed-f-hist" accept=".xlsx" multiple hidden></div>
